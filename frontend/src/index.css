@@ -1,0 +1,68 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Figtree Variable', 'Noto Sans Sinhala', 'Noto Sans Tamil', 'Nirmala UI', 'Iskoola Pota', Latha, system-ui, sans-serif;
+  --color-ink: #1b1f4b;
+  --color-ink-2: #555c7e;
+  --color-rule: #dbe3ec;
+  --color-canvas: #f5f8fb;
+  --color-violet-brand: #6a6fca;
+  --color-violet-deep: #4a4fae;
+  --color-violet-tint: #ecedfa;
+  --color-teal-ink: #0c5f67;
+  --color-teal-bar: #12808a;
+  --color-teal-pill: #93d4d9;
+  --color-teal-soft: #d5f0ee;
+  --color-teal-tint: #eff9f8;
+  --color-amber-ink: #7d4b00;
+  --color-amber-tint: #fff2d6;
+  --color-amber-line: #e5a52b;
+  --color-red-ink: #a3243b;
+  --color-red-tint: #fdebee;
+  --color-green-ink: #1c6b3f;
+  --color-green-tint: #e2f4e9;
+}
+
+@layer base {
+  html { color: var(--color-ink); background: var(--color-canvas); }
+  body { font-size: 14px; line-height: 1.5; }
+  h1, h2, h3 { text-wrap: balance; }
+  button, select, [role='button'] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-violet-deep); outline-offset: 2px; }
+  table { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-rule bg-white; }
+  .input { @apply w-full rounded-lg border border-[#b9c4d3] bg-white px-3 py-2 text-ink placeholder:text-ink-2/70 disabled:bg-canvas disabled:text-ink-2; }
+  .th { @apply border-b border-rule px-3 py-2 text-left text-[12.5px] font-semibold text-ink-2; }
+  .td { @apply border-b border-rule/70 px-3 py-2 align-top; }
+  .num { @apply text-right; }
+  .link { @apply font-medium text-violet-deep underline-offset-2 hover:underline; }
+}
+
+/* ---- Organization chart: pills joined by elbow lines, after the functional-structure reference ---- */
+.chart { display: inline-flex; flex-direction: column; align-items: center; min-width: 100%; padding: 20px 24px 40px; }
+.chart-stem { width: 2px; height: 22px; background: var(--color-teal-pill); }
+.chart-row { display: flex; align-items: flex-start; }
+.chart-col { position: relative; width: 196px; padding: 22px 7px 10px; border-radius: 0 0 14px 14px; }
+/* the horizontal bus and the drop to each column */
+.chart-col::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--color-teal-pill); }
+.chart-col:first-child::before { left: 50%; }
+.chart-col:last-child::before { right: 50%; }
+.chart-col:only-child::before { display: none; }
+.chart-col::after { content: ''; position: absolute; top: 0; left: calc(50% - 1px); width: 2px; height: 22px; background: var(--color-teal-pill); }
+.chart-list { margin: 0; padding: 0 0 0 20px; list-style: none; }
+.chart-list > li { position: relative; padding-top: 7px; }
+.chart-list > li::before { content: ''; position: absolute; left: -10px; top: 0; bottom: 0; width: 2px; background: var(--color-teal-pill); }
+.chart-list > li:last-child::before { bottom: auto; height: 24px; }
+.chart-list > li::after { content: ''; position: absolute; left: -10px; top: 23px; width: 10px; height: 2px; background: var(--color-teal-pill); }
+
+.drop-ok { box-shadow: 0 0 0 2px var(--color-violet-deep); background: var(--color-violet-tint); border-radius: 14px; }
+.drop-bad { box-shadow: 0 0 0 2px var(--color-red-ink); background: var(--color-red-tint); border-radius: 14px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .slide-in { animation: slide-in 0.16s ease-out; }
+  @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } }
+}

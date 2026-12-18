@@ -1,0 +1,5 @@
+package lk.gov.ciaboc.hrms.establishment;
+
+public enum EndReason {
+    RETIREMENT, RESIGNATION, END_OF_CONTRACT, END_OF_SECONDMENT, TERMINATION, DEATH, TRANSFER, PROMOTION, END_OF_COVER, OTHER
+}

@@ -1,0 +1,41 @@
+services:
+  database:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hrms
+      POSTGRES_USER: hrms
+      POSTGRES_PASSWORD: ${HRMS_DB_PASSWORD:?Set HRMS_DB_PASSWORD in .env}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hrms -d hrms"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build: backend
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      HRMS_DB_URL: jdbc:postgresql://database:5432/hrms
+      HRMS_DB_USER: hrms
+      HRMS_DB_PASSWORD: ${HRMS_DB_PASSWORD}
+      HRMS_ADMIN_PASSWORD: ${HRMS_ADMIN_PASSWORD:-}
+      HRMS_BASELINE_DATE: ${HRMS_BASELINE_DATE:-2026-01-01}
+      HRMS_COOKIE_SECURE: ${HRMS_COOKIE_SECURE:-true}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+
+  web:
+    build: frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      # Only reachable from this computer. Put a TLS proxy in front before opening it to the network.
+      - "127.0.0.1:${HRMS_WEB_PORT:-8090}:80"
+
+volumes:
+  database:

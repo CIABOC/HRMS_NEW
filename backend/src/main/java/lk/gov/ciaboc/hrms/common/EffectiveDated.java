@@ -17,7 +17,7 @@ import lombok.Setter;
 @Setter
 public abstract class EffectiveDated {
 
-    public static final DateTimeFormatter DISPLAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
+    public static final DateTimeFormatter DISPLAY = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.ENGLISH);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

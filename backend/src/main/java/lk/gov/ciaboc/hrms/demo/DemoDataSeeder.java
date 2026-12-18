@@ -42,6 +42,7 @@ public class DemoDataSeeder {
     private final ChangeSetService changes;
     private final EstablishmentService establishment;
     private final DesignationRepository designations;
+    private final lk.gov.ciaboc.hrms.person.PersonService people;
     private final GradeRepository grades;
     private final OrgUnitRepository units;
     private final OrgUnitTypeRepository unitTypes;
@@ -60,7 +61,8 @@ public class DemoDataSeeder {
     @EventListener(ApplicationReadyEvent.class)
     @Order(10)
     public void seed() {
-        if (requests.count() > 0 || designations.count() > 0) return;
+        // The designations are reference data from a migration, so only past work means the database is not empty.
+        if (requests.count() > 0) return;
         try {
             log.info("Seeding fictional demo data ...");
             users.create("officer", "Demo Establishment Officer", password, Set.of("ESTABLISHMENT_OFFICER"));
@@ -87,7 +89,10 @@ public class DemoDataSeeder {
         String[][] list = {{"DIR", "Director"}, {"DD", "Deputy Director"}, {"AD", "Assistant Director"}, {"LO", "Legal Officer"},
                 {"IO", "Investigation Officer"}, {"ICT", "ICT Officer"}, {"ACC", "Accountant"}, {"MA", "Management Assistant"},
                 {"OA", "Office Assistant"}, {"DRV", "Driver"}};
-        for (int i = 0; i < list.length; i++) ref(new Designation(), designations, list[i][0], list[i][1], i + 1);
+        for (int i = 0; i < list.length; i++) {
+            String code = list[i][0];
+            if (designations.findAll().stream().noneMatch(d -> d.getCode().equals(code))) ref(new Designation(), designations, code, list[i][1], 100 + i);
+        }
     }
 
     private <T extends RefEntity> void ref(T e, org.springframework.data.jpa.repository.JpaRepository<T, Long> repo, String code, String name, int order) {
@@ -180,6 +185,7 @@ public class DemoDataSeeder {
             e.setEmployeeNo("DEMO-%03d".formatted(++employeeNo));
             e.setFullName("Demo Employee %03d".formatted(employeeNo));
             e.setNameWithInitials("Demo Employee %03d".formatted(employeeNo));
+            e.setPersonId(people.newPerson(e.getFullName(), e.getNameWithInitials()).getId());
             employees.save(e);
             record(created.get(i), e.getId(), MovementType.APPOINTMENT, LocalDate.of(2026, 1, 15),
                     employeeNo % 23 == 0 ? LocalDate.of(2027, 1, 31) : null);

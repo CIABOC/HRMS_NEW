@@ -15,6 +15,11 @@ public class AppRole {
     private Long id;
     private String code;
     private String name;
+    private String description;
+    /** An inactive role grants nothing, but its assignments are kept. */
+    private boolean active = true;
+    /** The administrator role: it cannot be deactivated or lose user administration. */
+    private boolean builtIn;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "app_role_permission", joinColumns = @JoinColumn(name = "role_id"))

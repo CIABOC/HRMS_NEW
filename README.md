@@ -55,6 +55,8 @@ The `demo` profile fills an **empty** database with sample designations, posts a
 | Establishment posts | Every approved post, its holder and its reporting line, on any date. Postings are recorded here. |
 | Cadre | Approved against actual numbers, requests to change them, and their history. CSV export. |
 | Approvals | Everything waiting for a decision. |
+| Personal files | One file per person (P-000001), whether candidate, employee, former employee or dependant: the Personal Data Sheet, typed in or filled from a scan, kept as numbered versions, and the documents of the personal file checklist. |
+| Personal file setup | Administrators change the data sheet form and the document checklist here, without a new release. |
 | Employees, Reference data, Users, Audit trail | Supporting records. |
 
 - **Dragging never changes the official structure.** It adds to a draft, which is submitted and then approved by someone else. The change applies from its effective date.
@@ -63,6 +65,8 @@ The `demo` profile fills an **empty** database with sample designations, posts a
 - **A cadre increase creates vacant posts** (frozen ones are reinstated first). A reduction freezes or abolishes vacant posts. Going below the number of filled posts needs a stated exception and an approver allowed to grant it.
 - **Only permanent holders fill a post.** Acting and temporary cover is shown, but the post still counts as vacant.
 - **The audit trail cannot be edited**, not even by the application's own database statements.
+- **One person, many parts.** The person number never changes. A candidate who is appointed, an employee who leaves, or a spouse who also works here keeps the same file. Spouse and dependants named in a data sheet become persons of their own, linked to it.
+- **Scans are read in the browser.** The OCR engine and its English data are served by this application (`frontend/scripts/copy-ocr.mjs`), so no page leaves the network. It reads typed or clearly printed answers; handwriting usually has to be entered by hand. What it reads is only a suggestion, marked on the form until someone checks it.
 
 ### Roles
 

@@ -26,6 +26,7 @@ public class EstablishmentController {
     private final PostVersionRepository postVersions;
     private final PostOccupancyRepository occupancies;
     private final EmployeeRepository employees;
+    private final lk.gov.ciaboc.hrms.person.PersonService people;
     private final AuditService audit;
     private final Clock clock;
 
@@ -90,7 +91,7 @@ public class EstablishmentController {
 
     // ---- employees (minimal register) -----------------------------------------------------------------------------
 
-    public record EmployeeDto(Long id, String employeeNo, String fullName, String nameWithInitials, boolean active, String currentPostNo) {}
+    public record EmployeeDto(Long id, String employeeNo, String fullName, String nameWithInitials, boolean active, String currentPostNo, Long personId) {}
 
     public record EmployeeInput(@NotBlank @Size(max = 30) String employeeNo, @NotBlank @Size(max = 250) String fullName,
             @NotBlank @Size(max = 200) String nameWithInitials, boolean active) {}
@@ -104,7 +105,7 @@ public class EstablishmentController {
         occupancies.findInForce(LocalDate.now(clock)).stream().filter(o -> o.getBasis() == Basis.PERMANENT)
                 .forEach(o -> held.put(o.getEmployeeId(), postNos.get(o.getPostId())));
         return employees.findAll(Sort.by("employeeNo")).stream().map(e -> new EmployeeDto(e.getId(), e.getEmployeeNo(), e.getFullName(),
-                e.getNameWithInitials(), e.isActive(), held.get(e.getId()))).toList();
+                e.getNameWithInitials(), e.isActive(), held.get(e.getId()), e.getPersonId())).toList();
     }
 
     @GetMapping("/employees/{id}/postings")
@@ -121,7 +122,9 @@ public class EstablishmentController {
         if (employees.existsByEmployeeNoIgnoreCase(in.employeeNo().trim())) {
             throw new BusinessException("Employee number " + in.employeeNo().trim() + " is already in use.");
         }
-        saveEmployee(new Employee(), in, "CREATE", "Registered employee ");
+        Employee e = new Employee();
+        e.setPersonId(people.newPerson(in.fullName().trim(), in.nameWithInitials().trim()).getId());
+        saveEmployee(e, in, "CREATE", "Registered employee ");
     }
 
     @PutMapping("/employees/{id}")

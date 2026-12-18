@@ -1,7 +1,7 @@
-import { CircleAlert, CircleCheck, Download, Paperclip, Trash2, X } from 'lucide-react';
+import { Calendar, CircleAlert, CircleCheck, Download, Paperclip, Trash2, X } from 'lucide-react';
 import {
   createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState,
-  type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react';
 import type { Attachment, Coverage, RequestStatus } from './api';
 import { useI18n } from './i18n';
@@ -42,10 +42,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 // ---- buttons and fields -----------------------------------------------------------------------------------------
 
 const looks = {
-  primary: 'bg-violet-deep text-white hover:bg-[#3c4197]',
+  primary: 'bg-navy-deep text-white shadow-sm hover:bg-navy',
   plain: 'border border-[#b9c4d3] bg-white text-ink hover:bg-canvas',
   danger: 'border border-red-ink/40 bg-white text-red-ink hover:bg-red-tint',
-  quiet: 'text-violet-deep hover:bg-violet-tint',
+  quiet: 'text-navy-deep hover:bg-navy-tint',
 };
 export function Button({ look = 'plain', className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof looks }) {
   return <button type="button" {...p}
@@ -64,13 +64,57 @@ export function Field({ label, hint, children, className = '' }: { label: string
 }
 type FieldProps = { label: string; hint?: ReactNode; wrap?: string };
 export const TextField = ({ label, hint, wrap, ...p }: FieldProps & InputHTMLAttributes<HTMLInputElement>) =>
-  <Field label={label} hint={hint} className={wrap}>{(id) => <input id={id} className="input" {...p} />}</Field>;
+  <Field label={label} hint={hint} className={wrap}>{(id) => (p.type === 'date' ? <DateInput id={id} {...p} /> : <input id={id} className="input" {...p} />)}</Field>;
+
+const isoToShown = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.replaceAll('-', '/') : '');
+/** "1990/05/21" or "19900521" to "1990-05-21", when it is a real date; otherwise "". */
+const shownToIso = (text: string) => {
+  const d = text.replace(/\D/g, '');
+  if (d.length !== 8) return '';
+  const iso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+  const t = new Date(iso + 'T00:00:00Z');
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === iso ? iso : '';
+};
+
+/**
+ * A date typed as YYYY/MM/DD on every computer, whatever its regional settings, with a calendar to pick from.
+ * Its value, like the server's, is YYYY-MM-DD.
+ */
+export function DateInput({ value, onChange, min, max, className = '', required, disabled, ...p }: InputHTMLAttributes<HTMLInputElement>) {
+  const iso = typeof value === 'string' ? value : '';
+  const [text, setText] = useState(isoToShown(iso));
+  const box = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (shownToIso(text) !== iso) setText(isoToShown(iso)); }, [iso]); // eslint-disable-line react-hooks/exhaustive-deps
+  const emit = (next: string) => onChange?.({ target: { value: next }, currentTarget: { value: next } } as unknown as ChangeEvent<HTMLInputElement>);
+  const typed = (raw: string) => {
+    const d = raw.replace(/\D/g, '').slice(0, 8);
+    const shown = d.length > 6 ? `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6)}` : d.length > 4 ? `${d.slice(0, 4)}/${d.slice(4)}` : d;
+    setText(shown);
+    const next = shownToIso(shown);
+    const problem = shown && !next ? 'Enter the date as YYYY/MM/DD, for example 1990/05/21.'
+      : next && min && next < String(min) ? `The date cannot be before ${isoToShown(String(min))}.`
+      : next && max && next > String(max) ? `The date cannot be after ${isoToShown(String(max))}.` : '';
+    box.current?.setCustomValidity(problem);
+    emit(next);
+  };
+  return (
+    <span className={`relative inline-flex w-full items-center ${className.includes('!w-auto') ? 'sm:w-auto' : ''}`}>
+      <input ref={box} {...p} type="text" inputMode="numeric" autoComplete="off" placeholder="YYYY/MM/DD" maxLength={10} required={required} disabled={disabled}
+        className={`input pr-9 tabular-nums ${className}`} value={text} onChange={(e) => typed(e.target.value)} />
+      <input ref={picker} type="date" tabIndex={-1} aria-hidden className="pointer-events-none absolute bottom-0 left-0 size-px opacity-0"
+        value={iso} min={min} max={max} onChange={(e) => typed(e.target.value)} />
+      <button type="button" disabled={disabled} aria-label="Choose from a calendar" onClick={() => picker.current?.showPicker?.()}
+        className="absolute right-1.5 rounded p-1 text-ink-2 hover:bg-canvas hover:text-ink disabled:opacity-40"><Calendar className="size-4" /></button>
+    </span>
+  );
+}
 export const AreaField = ({ label, hint, wrap, ...p }: FieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>) =>
   <Field label={label} hint={hint} className={wrap}>{(id) => <textarea id={id} rows={3} className="input" {...p} />}</Field>;
 export const SelectField = ({ label, hint, wrap, children, ...p }: FieldProps & SelectHTMLAttributes<HTMLSelectElement>) =>
   <Field label={label} hint={hint} className={wrap}>{(id) => <select id={id} className="input" {...p}>{children}</select>}</Field>;
 export const CheckField = ({ label, ...p }: { label: string } & InputHTMLAttributes<HTMLInputElement>) =>
-  <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-violet-deep" {...p} /> {label}</label>;
+  <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-navy-deep" {...p} /> {label}</label>;
 
 // ---- dialog and drawer ------------------------------------------------------------------------------------------
 
@@ -121,13 +165,13 @@ export const FormDialog = ({ title, onClose, onSubmit, busy, action, wide, child
 
 const tones = {
   green: 'bg-green-tint text-green-ink', amber: 'bg-amber-tint text-amber-ink', red: 'bg-red-tint text-red-ink',
-  violet: 'bg-violet-tint text-violet-deep', teal: 'bg-teal-soft text-teal-ink', grey: 'bg-[#e9edf3] text-ink-2',
+  blue: 'bg-navy-tint text-navy-deep', gold: 'bg-gold-soft text-gold-ink', grey: 'bg-[#e9edf3] text-ink-2',
 };
 export const Badge = ({ tone, children }: { tone: keyof typeof tones; children: ReactNode }) =>
   <span className={`inline-block rounded-full px-2 py-0.5 text-[12.5px] font-semibold whitespace-nowrap ${tones[tone]}`}>{children}</span>;
 
 const statusTone: Record<RequestStatus, keyof typeof tones> = {
-  DRAFT: 'grey', SUBMITTED: 'violet', RETURNED: 'amber', APPROVED: 'green', REJECTED: 'red', DISCARDED: 'grey',
+  DRAFT: 'grey', SUBMITTED: 'blue', RETURNED: 'amber', APPROVED: 'green', REJECTED: 'red', DISCARDED: 'grey',
 };
 export const StatusBadge = ({ status }: { status: RequestStatus }) => {
   const { t } = useI18n();
@@ -137,7 +181,7 @@ export const StatusBadge = ({ status }: { status: RequestStatus }) => {
 export const coverageLabel: Record<Coverage, string> = {
   PERMANENT: 'Filled', ACTING: 'Acting', TEMPORARY: 'Temporary', VACANT: 'Vacant', FROZEN: 'Frozen', ABOLISHED: 'Abolished',
 };
-const coverageTone: Record<Coverage, keyof typeof tones> = { PERMANENT: 'teal', ACTING: 'amber', TEMPORARY: 'amber', VACANT: 'red', FROZEN: 'grey', ABOLISHED: 'grey' };
+const coverageTone: Record<Coverage, keyof typeof tones> = { PERMANENT: 'gold', ACTING: 'amber', TEMPORARY: 'amber', VACANT: 'red', FROZEN: 'grey', ABOLISHED: 'grey' };
 export const CoverageBadge = ({ coverage }: { coverage: Coverage }) => {
   const { t } = useI18n();
   return <Badge tone={coverageTone[coverage]}>{t(coverageLabel[coverage])}</Badge>;
@@ -167,7 +211,7 @@ export const Tabs = <K extends string>({ tabs, value, onChange }: { tabs: [K, st
   <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-rule">
     {tabs.map(([k, label]) => (
       <button key={k} role="tab" aria-selected={k === value} onClick={() => onChange(k)}
-        className={`-mb-px border-b-2 px-3 py-2 font-semibold whitespace-nowrap ${k === value ? 'border-violet-deep text-violet-deep' : 'border-transparent text-ink-2 hover:text-ink'}`}>
+        className={`-mb-px border-b-2 px-3 py-2 font-semibold whitespace-nowrap ${k === value ? 'border-navy-deep text-navy-deep' : 'border-transparent text-ink-2 hover:text-ink'}`}>
         {label}
       </button>
     ))}

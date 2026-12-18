@@ -4,7 +4,7 @@ spring:
   datasource:
     url: ${HRMS_DB_URL:jdbc:postgresql://localhost:5432/ciaboc_establishment}
     username: ${HRMS_DB_USER:hrms}
-    password: ${HRMS_DB_PASSWORD:Root@123}
+    password: ${HRMS_DB_PASSWORD:Mt2021al}
   jpa:
     open-in-view: false
     hibernate:

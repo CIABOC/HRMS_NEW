@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, query, type CadreHistoryRow, type CadreRequest, type CadreRow } from '../api';
 import { useI18n } from '../i18n';
 import { showDate, today, useCan, useRefs, useSnapshot } from '../lib';
-import { Button, Empty, Loading, Page, StatusBadge, Tabs } from '../ui';
+import { Button, DateInput, Empty, Loading, Page, StatusBadge, Tabs } from '../ui';
 
 type Tab = 'report' | 'requests' | 'history';
 
@@ -46,7 +46,7 @@ function Report() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 font-semibold">{t('As of')} <input type="date" className="input !w-auto" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+        <label className="flex items-center gap-2 font-semibold">{t('As of')} <DateInput className="input !w-auto" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
         <label className="flex items-center gap-2 font-semibold">Group by
           <select className="input !w-auto" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>{groupings.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select>
         </label>

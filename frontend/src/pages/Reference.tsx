@@ -32,7 +32,7 @@ export default function Reference() {
   );
 }
 
-function RefForm({ kind, item, next, onClose }: { kind: RefKind; item?: Ref; next: number; onClose: () => void }) {
+export function RefForm({ kind, item, next, onClose }: { kind: RefKind; item?: Ref; next: number; onClose: () => void }) {
   const { t } = useI18n();
   const [f, setF] = useState({ code: item?.code ?? '', nameEn: item?.nameEn ?? '', nameSi: item?.nameSi ?? '', nameTa: item?.nameTa ?? '', sortOrder: item?.sortOrder ?? next, active: item?.active ?? true, rank: item?.rank ?? 40, allowsNesting: item?.allowsNesting ?? false });
   const body = kind === 'unit-types' ? f : { ...f, rank: null, allowsNesting: null };

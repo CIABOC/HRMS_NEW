@@ -22,11 +22,12 @@ export function Login({ onDone }: { onDone: (me: Me) => void }) {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center p-4">
-      <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="card w-full max-w-sm space-y-4 p-6">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">CIABOC <span className="text-teal-bar">HRMS</span></h1>
-          <p className="text-ink-2">Organization, establishment and cadre</p>
+    <main className="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top,var(--color-navy)_0%,var(--color-navy-deep)_55%,var(--color-navy-night)_100%)] p-4">
+      <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="card w-full max-w-sm space-y-4 border-t-4 !border-t-gold-bright p-7 shadow-2xl">
+        <div className="text-center">
+          <img src="/ciaboc-logo.png" alt="" className="mx-auto mb-2 h-28 w-auto" />
+          <h1 className="text-2xl font-extrabold tracking-[0.04em]">CIABOC <span className="text-gold-bar">HRMS</span></h1>
+          <div className="gold-rule mt-3" />
         </div>
         <Issues list={errors} />
         <TextField label={t('Username')} autoComplete="username" autoFocus required value={username} onChange={(e) => setUsername(e.target.value)} />

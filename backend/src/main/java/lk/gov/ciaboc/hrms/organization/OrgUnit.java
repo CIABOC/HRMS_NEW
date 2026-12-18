@@ -14,6 +14,8 @@ public class OrgUnit {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String code;
+    /** Left-to-right place among the units beside it on the chart. New units go last. */
+    private int sortOrder = 1000;
     private String createdBy;
     private Instant createdAt = Instant.now();
 }

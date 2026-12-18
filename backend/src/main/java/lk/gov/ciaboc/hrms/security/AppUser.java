@@ -2,9 +2,8 @@ package lk.gov.ciaboc.hrms.security;
 
 import jakarta.persistence.*;
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.TreeSet;
+import java.time.LocalDate;
+import java.util.*;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.Setter;
@@ -24,14 +23,56 @@ public class AppUser {
     private Instant lockedUntil;
     private Instant lastLoginAt;
     private String ssoSubject;
+    /** The employee this account belongs to, if any. */
+    private Long employeeId;
     private Instant createdAt = Instant.now();
 
-    @ManyToMany(fetch = FetchType.EAGER)
-    @JoinTable(name = "app_user_role", joinColumns = @JoinColumn(name = "user_id"), inverseJoinColumns = @JoinColumn(name = "role_id"))
-    private Set<AppRole> roles = new HashSet<>();
+    /** Read-only here: assignments are written through their own repository. */
+    @OneToMany(fetch = FetchType.EAGER)
+    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @OrderBy("effectiveFrom DESC, id DESC")
+    private List<RoleAssignment> assignments = new ArrayList<>();
 
-    public Set<String> permissionNames() {
-        return roles.stream().flatMap(r -> r.getPermissions().stream()).map(Enum::name)
-                .collect(Collectors.toCollection(TreeSet::new));
+    /** Assignments in force on the date, of roles that are active. */
+    public List<RoleAssignment> current(LocalDate date) {
+        return assignments.stream().filter(a -> a.inForceOn(date) && a.getRole().isActive()).toList();
+    }
+
+    public Set<String> permissionNames(LocalDate date) {
+        return grants(date).keySet().stream().map(Enum::name).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /**
+     * Each permission held on the date, with the units it is limited to; an empty set means the whole Commission.
+     * A permission that is not unit-scoped is only granted by assignments to the whole Commission.
+     */
+    public Map<Permission, Set<Long>> grants(LocalDate date) {
+        Map<Permission, Set<Long>> out = new EnumMap<>(Permission.class);
+        Set<Permission> everywhere = EnumSet.noneOf(Permission.class);
+        for (RoleAssignment a : current(date)) {
+            for (Permission p : a.getRole().getPermissions()) {
+                if (a.getUnitId() == null) {
+                    everywhere.add(p);
+                } else if (p.unitScoped()) {
+                    out.computeIfAbsent(p, k -> new TreeSet<>()).add(a.getUnitId());
+                }
+            }
+        }
+        everywhere.forEach(p -> out.put(p, Set.of()));
+        return out;
+    }
+
+    /** Spring Security authorities: one per permission, plus a marker for each unit a permission is limited to. */
+    public List<String> authorities(LocalDate date) {
+        List<String> out = new ArrayList<>();
+        grants(date).forEach((p, units) -> {
+            out.add(p.name());
+            units.forEach(u -> out.add(p.inUnit(u)));
+        });
+        return out;
+    }
+
+    public List<String> roleCodes(LocalDate date) {
+        return current(date).stream().map(a -> a.getRole().getCode()).distinct().sorted().toList();
     }
 }

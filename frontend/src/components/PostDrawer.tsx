@@ -51,7 +51,7 @@ export function PostDrawer({ id, data, inDraft, onClose, onPropose }: {
           <h3 className="mb-2 font-bold">Who has held this post</h3>
           <ol className="space-y-3">
             {detail.data?.occupancies.map((o) => (
-              <li key={o.id} className="border-l-2 border-teal-pill pl-3">
+              <li key={o.id} className="border-l-2 border-gold-pill pl-3">
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-semibold">{o.employeeName} <span className="font-normal text-ink-2">{o.employeeNo}</span></p>
                   {people && o.canEnd && <Button look="quiet" className="!px-2 !py-0" onClick={() => setEnding(o)}>{t('End posting')}</Button>}
@@ -68,7 +68,7 @@ export function PostDrawer({ id, data, inDraft, onClose, onPropose }: {
           <h3 className="mb-2 font-bold">History of the post</h3>
           <ol className="space-y-2">
             {detail.data?.versions.map((v, i) => (
-              <li key={i} className={`border-l-2 border-teal-pill pl-3 ${v.replacedSameDay ? 'text-ink-2' : ''}`}>
+              <li key={i} className={`border-l-2 border-gold-pill pl-3 ${v.replacedSameDay ? 'text-ink-2' : ''}`}>
                 <p className="font-semibold">{nm(units.get(v.unitId)) || 'A unit no longer shown'}{v.status !== 'ACTIVE' && ` (${v.status.toLowerCase()})`}</p>
                 <p className="text-ink-2">{period(v.from, v.lastDay, v.replacedSameDay)}{v.reportsTo && `, reports to ${v.reportsTo}`}. {v.source}, {v.recordedBy}</p>
               </li>

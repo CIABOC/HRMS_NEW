@@ -31,6 +31,7 @@ public class StructureController {
     private final StructureChangeSetRepository sets;
     private final StructureChangeItemRepository items;
     private final OrgUnitVersionRepository unitVersions;
+    private final OrgUnitRepository orgUnits;
     private final PositionCategoryRepository categories;
     private final PositionCategoryVersionRepository categoryVersions;
     private final DesignationCategoryRepository designationCategories;
@@ -41,7 +42,7 @@ public class StructureController {
     private final Clock clock;
 
     public record UnitDto(Long id, String code, String nameEn, String nameSi, String nameTa, Long typeId, Long parentId, Long locationId,
-            Long costCentreId, boolean active, String change) {}
+            Long costCentreId, boolean active, String change, int sortOrder) {}
 
     public record CategoryDto(Long id, String code, String nameEn, String nameSi, String nameTa, Long parentId, boolean closed, boolean changed) {}
 
@@ -71,11 +72,12 @@ public class StructureController {
 
         Map<Long, List<PostOccupancy>> byPost = occupancies.findInForce(date).stream().collect(Collectors.groupingBy(PostOccupancy::getPostId));
         Map<Long, Employee> people = employees.findAll().stream().collect(Collectors.toMap(Employee::getId, e -> e));
+        Map<Long, Integer> order = orgUnits.findAll().stream().collect(Collectors.toMap(OrgUnit::getId, OrgUnit::getSortOrder));
         return new Snapshot(date,
                 s.getUnits().values().stream().filter(u -> u.isActive() || u.getChange() != null).map(u -> {
                     UnitData d = u.getData();
                     return new UnitDto(u.getId(), d.code(), d.nameEn(), d.nameSi(), d.nameTa(), d.typeId(), d.parentId(), d.locationId(),
-                            d.costCentreId(), u.isActive(), u.getChange());
+                            d.costCentreId(), u.isActive(), u.getChange(), order.getOrDefault(u.getId(), 1000));
                 }).toList(),
                 categories.findAll(Sort.by("id")).stream().filter(c -> s.getCategoryParents().containsKey(c.getId()))
                         .map(c -> new CategoryDto(c.getId(), c.getCode(), c.getNameEn(), c.getNameSi(), c.getNameTa(),

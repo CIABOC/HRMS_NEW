@@ -1,0 +1,24 @@
+package lk.gov.ciaboc.hrms.person;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
+/** An entry in the personal file checklist. Kept as data, so administrators can change the list. */
+@Entity
+@Getter
+@Setter
+public class DocumentType {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    private String code;
+    private String nameEn;
+    private String nameSi;
+    private String nameTa;
+    private Long parentId;
+    private boolean required;
+    private String help;
+    private int sortOrder;
+    private boolean active = true;
+}

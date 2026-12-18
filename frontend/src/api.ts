@@ -52,7 +52,8 @@ export const query = (params: Record<string, string | number | null | undefined>
 
 export type Permission =
   | 'ORG_VIEW' | 'ORG_EDIT' | 'ORG_APPROVE' | 'MASTER_EDIT' | 'ESTABLISHMENT_EDIT' | 'ESTABLISHMENT_EXCEPTION'
-  | 'CADRE_EDIT' | 'CADRE_APPROVE' | 'CADRE_EXCEPTION_APPROVE' | 'EXPORT' | 'AUDIT_VIEW' | 'USER_ADMIN';
+  | 'CADRE_EDIT' | 'CADRE_APPROVE' | 'CADRE_EXCEPTION_APPROVE' | 'EXPORT' | 'AUDIT_VIEW' | 'USER_ADMIN'
+  | 'PERSON_VIEW' | 'PERSON_EDIT' | 'PERSON_FORM_ADMIN';
 
 export interface Me { username: string; displayName: string; permissions: Permission[] }
 
@@ -63,6 +64,8 @@ export interface Ref extends Named { sortOrder: number; active: boolean; rank: n
 export interface Unit extends Named {
   typeId: number; parentId: number | null; locationId: number | null; costCentreId: number | null; active: boolean;
   change: 'NEW' | 'UPDATED' | 'MOVED' | 'CLOSED' | null;
+  /** Left-to-right place among the units beside it. */
+  sortOrder: number;
 }
 export interface Category extends Named { parentId: number | null; closed: boolean; changed: boolean }
 export interface DesignationNode extends Named { active: boolean; categoryId: number | null; changed: boolean }
@@ -126,10 +129,50 @@ export interface PostDetail {
   id: number; postNo: string; designationId: number; gradeId: number; occupancies: Occupancy[];
   versions: { from: string; lastDay: string | null; replacedSameDay: boolean; unitId: number; reportsToId: number | null; reportsTo: string | null; status: PostStatus; source: string; recordedBy: string }[];
 }
-export interface Employee { id: number; employeeNo: string; fullName: string; nameWithInitials: string; active: boolean; currentPostNo: string | null }
+export interface Employee { id: number; employeeNo: string; fullName: string; nameWithInitials: string; active: boolean; currentPostNo: string | null; personId: number | null }
 export interface UserRow { id: number; username: string; displayName: string; active: boolean; locked: boolean; lastLoginAt: string | null; roles: string[] }
 export interface RoleRow { code: string; name: string; permissions: Permission[] }
 export interface AuditRow {
   id: number; occurredAt: string; username: string; action: string; entityType: string; entityId: number | null; summary: string; reason: string | null;
   details: Record<string, unknown> | null; ipAddress: string | null;
+}
+
+// ---- personal files -----------------------------------------------------------------------------------------------
+
+export type FieldType = 'TEXT' | 'TEXTAREA' | 'NUMBER' | 'DATE' | 'CHOICE' | 'YES_NO' | 'EMAIL' | 'PHONE';
+export type CoreField = 'TITLE' | 'LAST_NAME' | 'INITIALS' | 'NAMES_BY_INITIALS' | 'GENDER' | 'DATE_OF_BIRTH' | 'NIC_NO' | 'PASSPORT_NO'
+  | 'PERSON_NAME' | 'PERSON_DOB' | 'RELATIONSHIP';
+export interface FormField {
+  id: number; sectionId: number; code: string; labelEn: string; labelSi: string | null; labelTa: string | null; fieldType: FieldType;
+  options: string[]; required: boolean; core: CoreField | null; scanLabels: string[]; help: string | null; sortOrder: number; active: boolean;
+  /** Shown only when the answer to this question (in a table, in the same row) is one of showIfValues. */
+  showIfField: string | null; showIfValues: string[];
+}
+export interface FormSection {
+  id: number; code: string; titleEn: string; titleSi: string | null; titleTa: string | null; kind: 'FIELDS' | 'TABLE'; linksPersons: boolean;
+  relationship: string | null; help: string | null; sortOrder: number; active: boolean; fields: FormField[];
+}
+export interface DocumentType {
+  id: number; code: string; nameEn: string; nameSi: string | null; nameTa: string | null; parentId: number | null; required: boolean;
+  help: string | null; sortOrder: number; active: boolean;
+}
+
+/** The answers on a data sheet, keyed by field code. */
+export interface FileData { fields: Record<string, string>; tables: Record<string, Record<string, string>[]> }
+export type PersonRole = 'CANDIDATE' | 'EMPLOYEE' | 'FORMER_EMPLOYEE' | 'DEPENDANT';
+export type FileSource = 'MANUAL' | 'SCAN' | 'SYSTEM';
+export interface PersonSummary {
+  id: number; personNo: string; nameWithInitials: string; fullName: string; nicNo: string | null; dateOfBirth: string | null; gender: string | null;
+  roles: PersonRole[]; employeeId: number | null; employeeNo: string | null; candidateStatus: string | null; versionNo: number; updatedAt: string;
+}
+export interface FileVersion { id: number; versionNo: number; data: FileData; source: FileSource; note: string | null; createdBy: string; createdAt: string }
+export interface PersonDetail {
+  person: PersonSummary; appliedFor: string | null;
+  relations: { personId: number; personNo: string; name: string; relationship: string; namedHere: boolean }[];
+  file: FileVersion | null;
+}
+export interface VersionInfo { id: number; versionNo: number; source: FileSource; note: string | null; createdBy: string; createdAt: string }
+export interface PersonDocument {
+  id: number; documentTypeId: number; documentDate: string | null; referenceNo: string | null; remarks: string | null; createdBy: string; createdAt: string;
+  files: Attachment[];
 }

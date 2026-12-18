@@ -62,6 +62,7 @@ public abstract class IntegrationTest {
     @Autowired protected StructureRecords records;
     @Autowired protected EstablishmentService establishment;
     @Autowired protected DesignationRepository designations;
+    @Autowired protected lk.gov.ciaboc.hrms.person.PersonService people;
     @Autowired protected EmployeeRepository employees;
     @Autowired protected PostOccupancyRepository occupancies;
 
@@ -102,6 +103,7 @@ public abstract class IntegrationTest {
         e.setEmployeeNo("E" + COUNTER.incrementAndGet());
         e.setFullName("Employee " + e.getEmployeeNo());
         e.setNameWithInitials(e.getFullName());
+        e.setPersonId(people.newPerson(e.getFullName(), e.getNameWithInitials()).getId());
         return employees.save(e).getId();
     }
 

@@ -4,7 +4,7 @@ import { api, type ChangeSet } from '../../api';
 import { Decide } from '../../components/Decide';
 import { useI18n } from '../../i18n';
 import { showDate, showTime, useCan, useSave } from '../../lib';
-import { AreaField, Button, Documents, FormDialog, Issues, StatusBadge, TextField } from '../../ui';
+import { AreaField, Button, DateInput, Documents, FormDialog, Issues, StatusBadge, TextField } from '../../ui';
 
 const describe = (i: ChangeSet['items'][number]) => {
   switch (i.type) {
@@ -47,7 +47,7 @@ export function DraftBar({ draft, onClose }: { draft: ChangeSet; onClose: () => 
           ? <input aria-label={t('Title')} maxLength={200} className="input !w-64 !py-1" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
           : <span className="font-semibold">{draft.title}</span>}
         <label className="flex items-center gap-2">{t('Effective date')}
-          {editable ? <input type="date" className="input !w-auto !py-1" value={draft.effectiveDate} onChange={(e) => e.target.value && setDate.mutate(e.target.value)} /> : <b>{showDate(draft.effectiveDate)}</b>}
+          {editable ? <DateInput className="input !w-auto !py-1" value={draft.effectiveDate} onChange={(e) => e.target.value && setDate.mutate(e.target.value)} /> : <b>{showDate(draft.effectiveDate)}</b>}
         </label>
         <button onClick={() => setList(!list)} aria-expanded={list} className="flex items-center gap-1 font-semibold text-amber-ink"><Chevron className="size-4" />{draft.items.length} {draft.items.length === 1 ? 'change' : 'changes'}</button>
         <div className="ml-auto flex flex-wrap gap-2">

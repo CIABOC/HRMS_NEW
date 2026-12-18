@@ -41,7 +41,7 @@ function Saved({ r }: { r: CadreRequest }) {
       {r.status === 'SUBMITTED' && <Decide base={path} request={r} permission="CADRE_APPROVE" blocked={r.issues.length > 0 || (below && !can('CADRE_EXCEPTION_APPROVE'))} />}
     </>}>
       <Issues list={r.issues} />
-      {editable && r.attachments.length === 0 && <p className="rounded-lg bg-violet-tint px-4 py-2.5 text-violet-deep">Attach the circular or Commission decision, then submit the request.</p>}
+      {editable && r.attachments.length === 0 && <p className="rounded-lg bg-navy-tint px-4 py-2.5 text-navy-deep">Attach the circular or Commission decision, then submit the request.</p>}
       {below && r.exceptionReason && <p className="rounded-lg bg-amber-tint px-4 py-2.5 text-amber-ink"><b>Exception:</b> this goes below the {r.filled} filled posts. {r.exceptionReason}</p>}
       {r.decisionRemarks && <p className="rounded-lg bg-amber-tint px-4 py-2.5"><b>{r.decidedBy}:</b> {r.decisionRemarks}</p>}
       <div className="grid items-start gap-4 lg:grid-cols-2">

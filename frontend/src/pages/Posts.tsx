@@ -4,7 +4,7 @@ import { api, type ChangeSet, type Coverage, type ItemInput } from '../api';
 import { PostDrawer } from '../components/PostDrawer';
 import { useI18n } from '../i18n';
 import { byId, showDate, subtree, today, useCan, useRefs, useSave, useSnapshot } from '../lib';
-import { CoverageBadge, coverageLabel, Empty, Loading, Page } from '../ui';
+import { CoverageBadge, DateInput, coverageLabel, Empty, Loading, Page } from '../ui';
 
 export default function Posts() {
   const { t, nm } = useI18n();
@@ -47,7 +47,7 @@ export default function Posts() {
         <select aria-label={t('Status')} className="input !w-44" value={get('coverage')} onChange={(e) => set('coverage', e.target.value)}>
           <option value="">{t('Status')}: {t('All')}</option>{(['PERMANENT', 'ACTING', 'TEMPORARY', 'VACANT', 'FROZEN'] as Coverage[]).map((c) => <option key={c} value={c}>{t(coverageLabel[c])}</option>)}
         </select>
-        <label className="flex items-center gap-2 font-semibold">{t('As of')} <input type="date" className="input !w-auto" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+        <label className="flex items-center gap-2 font-semibold">{t('As of')} <DateInput className="input !w-auto" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
       </div>
       <p className="text-ink-2" role="status">{rows.length} of {data.posts.length} posts</p>
       <div className="card overflow-x-auto">

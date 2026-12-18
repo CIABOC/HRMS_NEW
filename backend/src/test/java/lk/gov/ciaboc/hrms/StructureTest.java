@@ -12,11 +12,16 @@ import org.junit.jupiter.api.Test;
 class StructureTest extends IntegrationTest {
 
     @Test
-    void theElevenDivisionsAreSeededUnderTheCommission() {
-        assertThat(records.on(JAN).getUnits().values().stream().filter(u -> unit("CIABOC").equals(u.getData().parentId()))
-                .map(u -> u.getData().nameEn())).contains("Investigation (Corruption) Division", "Court Affairs Division",
-                "Policy, Planning and Training Division", "IT Division", "Internal Audit Division", "Assets and Liabilities Declaration Division",
-                "Administration Division", "Prevention Division", "Finance Division", "Complaint Management Division", "Legal Division");
+    void theElevenDivisionsAreSeededInTheProposedStructure() {
+        var units = records.on(JAN).getUnits();
+        java.util.function.Function<String, Long> parentOf = code -> units.get(unit(code)).getData().parentId();
+        assertThat(parentOf.apply("DG")).isEqualTo(unit("CIABOC"));
+        assertThat(parentOf.apply("ADDLDG")).isEqualTo(unit("DG"));
+        assertThat(parentOf.apply("LAW")).isEqualTo(unit("ADDLDG"));
+        java.util.Map.of("INV", "DG", "CMP", "DG", "IAD", "DG", "LEG", "LAW", "CRT", "LAW", "PRV", "PRVAL", "ALD", "PRVAL",
+                        "ADM", "CORP", "FIN", "CORP", "PPT", "CORP")
+                .forEach((division, leader) -> assertThat(parentOf.apply(division)).as(division).isEqualTo(unit(leader)));
+        assertThat(parentOf.apply("IT")).isEqualTo(unit("CORP"));
     }
 
     @Test
@@ -70,7 +75,7 @@ class StructureTest extends IntegrationTest {
         approve(later);
         // On 1 June a is not yet under b, so putting b under a looks harmless until September.
         Long draft = draft(JUN);
-        refused(() -> add(draft, ChangeType.MOVE_UNIT, b, a)).hasMessageContaining("circular").hasMessageContaining("1 Sep 2026");
+        refused(() -> add(draft, ChangeType.MOVE_UNIT, b, a)).hasMessageContaining("circular").hasMessageContaining("2026/09/01");
     }
 
     @Test

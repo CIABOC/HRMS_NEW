@@ -67,7 +67,7 @@ export function UnitDrawer({ id, data, editable, onClose, onPropose, onAdd }: { 
           <h3 className="mb-2 font-bold">{t('History')}</h3>
           <ol className="space-y-2">
             {history.data?.map((h, i) => (
-              <li key={i} className={`border-l-2 border-teal-pill pl-3 ${h.replacedSameDay ? 'text-ink-2' : ''}`}>
+              <li key={i} className={`border-l-2 border-gold-pill pl-3 ${h.replacedSameDay ? 'text-ink-2' : ''}`}>
                 <p className="font-semibold">{h.nameEn}{h.status === 'CLOSED' && ' (closed)'}</p>
                 <p className="text-ink-2">{period(h.from, h.lastDay, h.replacedSameDay)}{h.parentId && `, under ${nm(units.get(h.parentId)) || 'a unit no longer shown'}`}. {h.changeNo ?? 'Initial record'}, {h.recordedBy}</p>
               </li>
@@ -134,7 +134,7 @@ export function DesignationDrawer({ id, data, editable, onClose, onPropose }: { 
           <h3 className="mb-2 font-bold">{t('History')}</h3>
           <ol className="space-y-2">
             {history.data?.map((h, i) => (
-              <li key={i} className={`border-l-2 border-teal-pill pl-3 ${h.replacedSameDay ? 'text-ink-2' : ''}`}>
+              <li key={i} className={`border-l-2 border-gold-pill pl-3 ${h.replacedSameDay ? 'text-ink-2' : ''}`}>
                 <p className="font-semibold">{h.categoryId ? nm(categories.get(h.categoryId)) : t('Uncategorized')}</p>
                 <p className="text-ink-2">{period(h.from, h.lastDay, h.replacedSameDay)}. {h.changeNo}, {h.recordedBy}</p>
               </li>
@@ -147,11 +147,11 @@ export function DesignationDrawer({ id, data, editable, onClose, onPropose }: { 
   );
 }
 
-export function CategoryDialog({ category, data, editable, onPropose, onClose }: { category?: Category; data: Snapshot; editable: boolean; onPropose: Propose; onClose: () => void }) {
+export function CategoryDialog({ category, parentId = null, data, editable, onPropose, onClose }: { category?: Category; parentId?: number | null; data: Snapshot; editable: boolean; onPropose: Propose; onClose: () => void }) {
   const { t, nm } = useI18n();
   const [f, setF] = useState({
     code: category?.code ?? '', nameEn: category?.nameEn ?? '', nameSi: category?.nameSi ?? '', nameTa: category?.nameTa ?? '',
-    parentId: category?.parentId ?? null as number | null, effectiveFrom: today(), closed: category?.closed ?? false,
+    parentId: category?.parentId ?? parentId as number | null, effectiveFrom: today(), closed: category?.closed ?? false,
   });
   const save = useSave(() => (category ? api.put('/org/categories/' + category.id, f) : api.post('/org/categories', f)), category ? 'Category saved.' : 'Category created.', onClose);
   if (category && !editable) {

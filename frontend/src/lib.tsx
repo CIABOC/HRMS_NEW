@@ -39,10 +39,14 @@ export function useSave<A, R>(fn: (arg: A) => Promise<R>, done?: string | null, 
 /** Today in Sri Lanka, as YYYY-MM-DD; the server uses the same zone. */
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(new Date());
 
-const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const stamp = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' });
-export const showDate = (d: string | null | undefined) => (d ? day.format(new Date(d + 'T00:00:00Z')) : '');
-export const showTime = (d: string | null | undefined) => (d ? stamp.format(new Date(d)) : '');
+// Dates are shown as YYYY/MM/DD everywhere.
+const stamp = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Colombo' });
+export const showDate = (d: string | null | undefined) => (d ? d.slice(0, 10).replaceAll('-', '/') : '');
+export const showTime = (d: string | null | undefined) => {
+  if (!d) return '';
+  const p = Object.fromEntries(stamp.formatToParts(new Date(d)).map((x) => [x.type, x.value]));
+  return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}`;
+};
 
 /** "END_OF_CONTRACT" to "End of contract" */
 export const words = (code: string) => {

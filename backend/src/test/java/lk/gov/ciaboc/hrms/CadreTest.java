@@ -105,7 +105,7 @@ class CadreTest extends IntegrationTest {
     void changesCannotBeSlippedInBeforeAScheduledOne() {
         approveCadre("IT", 2, SEP);
         officer();
-        refused(() -> cadre.create(input("IT", 3, JUN, PostStatus.FROZEN, null))).hasMessageContaining("takes effect on 1 Sep 2026");
+        refused(() -> cadre.create(input("IT", 3, JUN, PostStatus.FROZEN, null))).hasMessageContaining("takes effect on 2026/09/01");
     }
 
     @Test

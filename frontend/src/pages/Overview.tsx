@@ -46,8 +46,8 @@ export default function Overview() {
                       <td className="td"><Link className="hover:underline" to={`/posts?unit=${r.unitId}`}>{nm(units.get(r.unitId!)) || r.unit}</Link></td>
                       <td className="td !align-middle">
                         <div className="relative h-2.5" aria-hidden>
-                          <div className="absolute inset-y-0 left-0 rounded-r bg-[#d9e2ea]" style={{ width: `${(r.approved / max) * 100}%` }} />
-                          <div className="absolute inset-y-0 left-0 rounded-r bg-teal-bar" style={{ width: `${(r.filled / max) * 100}%` }} />
+                          <div className="absolute inset-y-0 left-0 rounded-r bg-gold-soft" style={{ width: `${(r.approved / max) * 100}%` }} />
+                          <div className="absolute inset-y-0 left-0 rounded-r bg-gold-bar" style={{ width: `${(r.filled / max) * 100}%` }} />
                         </div>
                       </td>
                       <td className="td num">{r.filled}</td><td className="td num">{r.approved}</td><td className={`td num ${r.vacant ? 'font-semibold text-red-ink' : 'text-ink-2'}`}>{r.vacant}</td>

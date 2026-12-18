@@ -9,7 +9,10 @@ export type Drag =
   | { kind: 'posts'; ids: number[]; unitId: number; label: string }
   | { kind: 'designation'; id: number; categoryId: number | null; label: string }
   | { kind: 'category'; id: number; label: string }
-  | { kind: 'request'; designationId: number; label: string };
+  | { kind: 'request'; designationId: number; label: string }
+  /** From the palette: a unit or category that does not exist yet. Dropping it opens the form, already placed. */
+  | { kind: 'new-unit'; label: string }
+  | { kind: 'new-category'; label: string };
 
 /** Where it can land. A category id of null is the "Uncategorized" tray. */
 export type Drop = { kind: 'unit'; unit: Unit } | { kind: 'category'; category: Category | null };
@@ -22,7 +25,7 @@ export function checkDrop(drag: Drag, drop: Drop, data: Snapshot, types: Map<num
   if (drop.kind === 'unit') {
     const target = drop.unit;
     if (!target.active) return `${target.nameEn} is being closed, so nothing can be placed in it.`;
-    if (drag.kind === 'request') return true;
+    if (drag.kind === 'request' || drag.kind === 'new-unit') return true;
     if (drag.kind === 'posts') return drag.unitId === target.id ? null : true;
     if (drag.kind !== 'unit') return null;
     const unit = data.units.find((u) => u.id === drag.id)!;
@@ -34,6 +37,7 @@ export function checkDrop(drag: Drag, drop: Drop, data: Snapshot, types: Map<num
   }
   const target = drop.category;
   if (target?.closed) return `${target.nameEn} is closed, so nothing can be placed in it.`;
+  if (drag.kind === 'new-category') return target ? true : null;
   if (drag.kind === 'designation') return drag.categoryId === (target?.id ?? null) ? null : true;
   if (drag.kind !== 'category' || drag.id === target?.id) return null;
   if (!target) return null;

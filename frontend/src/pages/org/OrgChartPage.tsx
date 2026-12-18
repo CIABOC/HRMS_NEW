@@ -1,23 +1,25 @@
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { useQuery } from '@tanstack/react-query';
-import { GripVertical, Maximize2, Minus, Plus } from 'lucide-react';
+import { Maximize2, Minus, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type ChangeSet, type ChangeSetSummary, type ItemInput } from '../../api';
 import { PostDrawer } from '../../components/PostDrawer';
 import { useI18n } from '../../i18n';
 import { byId, showDate, today, useCan, useRefs, useSave, useSnapshot } from '../../lib';
-import { Button, Loading, Tabs, useToast } from '../../ui';
+import { Button, DateInput, Loading, Tabs, useToast } from '../../ui';
 import { CategoryChart } from './CategoryChart';
-import { checkDrop, innermost, Pill, type Drag, type Drop } from './dnd';
+import { RefForm } from '../Reference';
+import { checkDrop, innermost, type Drag, type Drop } from './dnd';
 import { DraftBar } from './DraftBar';
 import { CategoryDialog, DesignationDrawer, UnitDialog, UnitDrawer } from './drawers';
+import { Palette } from './Palette';
 import { Legend, StructureChart } from './StructureChart';
 
-type Open = { kind: 'unit' | 'post' | 'designation' | 'category'; id: number } | { kind: 'new-unit'; parentId: number | null } | { kind: 'new-category' } | null;
+type Open = { kind: 'unit' | 'post' | 'designation' | 'category'; id: number } | { kind: 'new-unit'; parentId: number | null } | { kind: 'new-category'; parentId: number | null } | { kind: 'new-position' } | null;
 
 export default function OrgChartPage() {
-  const { t, nm } = useI18n();
+  const { t } = useI18n();
   const can = useCan();
   const toast = useToast();
   const navigate = useNavigate();
@@ -70,10 +72,12 @@ export default function OrgChartPage() {
     if (typeof result === 'string') return toast.error([result]);
     if (drop.kind === 'unit') {
       if (drag.kind === 'request') return navigate(`/cadre/requests/new?designation=${drag.designationId}&unit=${drop.unit.id}`);
+      if (drag.kind === 'new-unit') return setOpen({ kind: 'new-unit', parentId: drop.unit.id });
       if (drag.kind === 'unit') propose.mutate([{ type: 'MOVE_UNIT', targetId: drag.id, toId: drop.unit.id }]);
       if (drag.kind === 'posts') propose.mutate(drag.ids.map((targetId) => ({ type: 'MOVE_POST', targetId, toId: drop.unit.id })));
     } else {
       const toId = drop.category?.id ?? null;
+      if (drag.kind === 'new-category') return setOpen({ kind: 'new-category', parentId: toId });
       if (drag.kind === 'designation') propose.mutate([{ type: 'CATEGORIZE_DESIGNATION', targetId: drag.id, toId }]);
       if (drag.kind === 'category') propose.mutate([{ type: 'MOVE_CATEGORY', targetId: drag.id, toId }]);
     }
@@ -108,7 +112,7 @@ export default function OrgChartPage() {
             <div className="flex flex-wrap items-center gap-2">
               {!draftId && (
                 <label className="flex items-center gap-2 font-semibold">{t('As of')}
-                  <input type="date" className="input !w-auto !py-1.5" value={asOf} onChange={(e) => e.target.value && set({ date: e.target.value === today() ? null : e.target.value })} />
+                  <DateInput className="input !w-auto !py-1.5" value={asOf} onChange={(e) => e.target.value && set({ date: e.target.value === today() ? null : e.target.value })} />
                 </label>
               )}
               {!draftId && can('ORG_EDIT') && openDrafts.length > 0 && (
@@ -118,7 +122,7 @@ export default function OrgChartPage() {
                 </select>
               )}
               {editable && view === 'structure' && <Button look={draftId ? 'plain' : 'primary'} onClick={() => setOpen({ kind: 'new-unit', parentId: null })}><Plus className="size-4" /> {t('New unit')}</Button>}
-              {can('ORG_EDIT') && view === 'categories' && <Button look={draftId ? 'plain' : 'primary'} onClick={() => setOpen({ kind: 'new-category' })}><Plus className="size-4" /> {t('New category')}</Button>}
+              {can('ORG_EDIT') && view === 'categories' && <Button look={draftId ? 'plain' : 'primary'} onClick={() => setOpen({ kind: 'new-category', parentId: null })}><Plus className="size-4" /> {t('New category')}</Button>}
             </div>
           </div>
           <div className="flex flex-wrap items-end justify-between gap-x-4">
@@ -137,15 +141,13 @@ export default function OrgChartPage() {
 
         {missing && <p role="alert" className="bg-red-tint px-6 py-3 text-red-ink">{missing} <button className="link" onClick={() => set({ draft: null })}>Show the official chart</button></p>}
         {draft.data && <DraftBar key={draft.data.id + draft.data.status} draft={draft.data} onClose={() => set({ draft: null })} />}
-        {!draftId && asOf !== today() && <p className="bg-violet-tint px-6 py-2 text-violet-deep">The structure as it {asOf < today() ? 'was' : 'will be'} on {showDate(asOf)}. <button className="link" onClick={() => set({ date: null })}>Show today to make changes</button></p>}
-        {!draftId && editable && view === 'structure' && can('CADRE_EDIT') && data && data.designations.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto border-b border-rule bg-white px-4 py-2 lg:px-6">
-            <span className="shrink-0 text-ink-2">Drag a designation onto a unit to request approved posts:</span>
-            {data.designations.filter((d) => d.active).map((d) => (
-              <Pill key={d.id} id={`request${d.id}`} drag={{ kind: 'request', designationId: d.id, label: nm(d) }} enabled onOpen={() => navigate(`/cadre/requests/new?designation=${d.id}`)}
-                className="flex shrink-0 items-center gap-0.5 rounded-full border border-teal-pill bg-teal-tint py-0.5 pr-3 pl-1 text-[13px] whitespace-nowrap"><GripVertical className="size-3.5 text-teal-ink" />{nm(d)}</Pill>
-            ))}
-          </div>
+        {!draftId && asOf !== today() && <p className="bg-navy-tint px-6 py-2 text-navy-deep">The structure as it {asOf < today() ? 'was' : 'will be'} on {showDate(asOf)}. <button className="link" onClick={() => set({ date: null })}>Show today to make changes</button></p>}
+        {data && (
+          <Palette view={view} data={data}
+            canUnits={editable} canCategories={editable} canRequest={!draftId && editable && can('CADRE_EDIT')} canAddPosition={can('MASTER_EDIT')}
+            onOpenPosition={(id) => (view === 'structure' ? navigate(`/cadre/requests/new?designation=${id}`) : setOpen({ kind: 'designation', id }))}
+            onNewPosition={() => setOpen({ kind: 'new-position' })}
+            onNewUnit={() => setOpen({ kind: 'new-unit', parentId: null })} onNewCategory={() => setOpen({ kind: 'new-category', parentId: null })} />
         )}
 
         <div ref={frame} className="min-h-0 flex-1 overflow-auto" aria-busy={snapshot.isFetching || propose.isPending}>
@@ -160,14 +162,15 @@ export default function OrgChartPage() {
       </div>
 
       <DragOverlay dropAnimation={null}>
-        {dragging && <div className="w-max max-w-60 cursor-grabbing rounded-2xl bg-violet-deep px-3.5 py-1.5 font-semibold text-white shadow-xl">{dragging.label}</div>}
+        {dragging && <div className="w-max max-w-60 cursor-grabbing rounded-2xl border border-gold-bright bg-navy-deep px-3.5 py-1.5 font-semibold text-white shadow-xl">{dragging.label}</div>}
       </DragOverlay>
 
       {data && open?.kind === 'unit' && <UnitDrawer id={open.id} data={data} editable={editable} onClose={() => setOpen(null)} onPropose={propose.mutate} onAdd={() => setOpen({ kind: 'new-unit', parentId: open.id })} />}
       {data && open?.kind === 'new-unit' && <UnitDialog data={data} parentId={open.parentId} onClose={() => setOpen(null)} onSave={(unit) => propose.mutate([{ type: 'CREATE_UNIT', unit }], { onSuccess: () => setOpen(null) })} busy={propose.isPending} />}
       {data && open?.kind === 'post' && <PostDrawer id={open.id} data={data} inDraft={draftId !== null} onClose={() => setOpen(null)} onPropose={editable ? propose.mutate : undefined} />}
       {data && open?.kind === 'designation' && <DesignationDrawer id={open.id} data={data} editable={editable} onClose={() => setOpen(null)} onPropose={propose.mutate} />}
-      {data && (open?.kind === 'category' || open?.kind === 'new-category') && <CategoryDialog category={open.kind === 'category' ? data.categories.find((c) => c.id === open.id) : undefined} data={data} editable={editable} onPropose={propose.mutate} onClose={() => setOpen(null)} />}
+      {data && (open?.kind === 'category' || open?.kind === 'new-category') && <CategoryDialog category={open.kind === 'category' ? data.categories.find((c) => c.id === open.id) : undefined} parentId={open.kind === 'new-category' ? open.parentId : null} data={data} editable={editable} onPropose={propose.mutate} onClose={() => setOpen(null)} />}
+      {open?.kind === 'new-position' && <RefForm kind="designations" next={(data?.designations.length ?? 0) + 1} onClose={() => setOpen(null)} />}
     </DndContext>
   );
 }

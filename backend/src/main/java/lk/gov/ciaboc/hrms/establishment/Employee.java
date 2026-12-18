@@ -14,6 +14,8 @@ public class Employee {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String employeeNo;
+    /** The person this employment belongs to: their personal file. */
+    private Long personId;
     private String fullName;
     private String nameWithInitials;
     private boolean active = true;

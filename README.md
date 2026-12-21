@@ -1,17 +1,3 @@
-# CIABOC HRMS: Organization, Establishment and Cadre Management
-
-First module of the CIABOC HRMS, covering section 3.1 of the SRS (v1.0) and sections 6, 7 and 10.1 to 10.3 of the requirements note.
-
-## Run it
-
-### With Docker
-
-```
-copy .env.example .env      # then fill in the passwords
-docker compose up --build
-```
-
-Open http://localhost:8090 and sign in as `admin`.
 
 ### For development
 

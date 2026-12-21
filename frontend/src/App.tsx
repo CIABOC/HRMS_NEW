@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
-  ClipboardCheck, FileCog, FolderOpen, History, KeyRound, LayoutDashboard, ListTree, LogOut, Menu, Network, Scale, SlidersHorizontal, UserCog, Users, type LucideIcon,
+  Award, ClipboardCheck, FileCog, FolderOpen, History, KeyRound, LayoutDashboard, ListTree, LogOut, Menu, Network, Scale, Settings2, SlidersHorizontal, Target,
+  UserCog, Users, type LucideIcon,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
@@ -24,6 +25,10 @@ const People = lazy(() => import('./pages/people/People'));
 const PersonPage = lazy(() => import('./pages/people/PersonPage'));
 const NewPerson = lazy(() => import('./pages/people/PersonPage').then((m) => ({ default: m.NewPerson })));
 const FormSetup = lazy(() => import('./pages/people/FormSetup'));
+const Appraisals = lazy(() => import('./pages/performance/Appraisals'));
+const AppraisalPage = lazy(() => import('./pages/performance/AppraisalPage'));
+const PerformanceSetup = lazy(() => import('./pages/performance/Setup'));
+const Careers = lazy(() => import('./pages/performance/Careers'));
 
 export function App() {
   const client = useQueryClient();
@@ -57,18 +62,22 @@ function signedOut(client: QueryClient) {
   client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
 }
 
-const nav: { to: string; label: string; icon: LucideIcon; need: Permission }[] = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, need: 'ORG_VIEW' },
-  { to: '/org', label: 'Organization chart', icon: Network, need: 'ORG_VIEW' },
-  { to: '/posts', label: 'Establishment posts', icon: ListTree, need: 'ORG_VIEW' },
-  { to: '/cadre', label: 'Cadre', icon: Scale, need: 'ORG_VIEW' },
-  { to: '/approvals', label: 'Approvals', icon: ClipboardCheck, need: 'ORG_VIEW' },
-  { to: '/people', label: 'Personal files', icon: FolderOpen, need: 'PERSON_VIEW' },
-  { to: '/employees', label: 'Employees', icon: Users, need: 'ORG_VIEW' },
-  { to: '/reference', label: 'Reference data', icon: SlidersHorizontal, need: 'ORG_VIEW' },
-  { to: '/person-form', label: 'Personal file setup', icon: FileCog, need: 'PERSON_FORM_ADMIN' },
-  { to: '/users', label: 'Users', icon: UserCog, need: 'USER_ADMIN' },
-  { to: '/audit', label: 'Audit trail', icon: History, need: 'AUDIT_VIEW' },
+/** need: one of these permissions; an empty list means every signed-in user. */
+const nav: { to: string; label: string; icon: LucideIcon; need: Permission[] }[] = [
+  { to: '/', label: 'Overview', icon: LayoutDashboard, need: ['ORG_VIEW'] },
+  { to: '/org', label: 'Organization chart', icon: Network, need: ['ORG_VIEW'] },
+  { to: '/posts', label: 'Establishment posts', icon: ListTree, need: ['ORG_VIEW'] },
+  { to: '/cadre', label: 'Cadre', icon: Scale, need: ['ORG_VIEW'] },
+  { to: '/approvals', label: 'Approvals', icon: ClipboardCheck, need: ['ORG_VIEW'] },
+  { to: '/people', label: 'Personal files', icon: FolderOpen, need: ['PERSON_VIEW'] },
+  { to: '/employees', label: 'Employees', icon: Users, need: ['ORG_VIEW'] },
+  { to: '/performance', label: 'Appraisals', icon: Target, need: [] },
+  { to: '/performance/careers', label: 'Increments and promotions', icon: Award, need: ['PERFORMANCE_MANAGE', 'PERFORMANCE_DECIDE'] },
+  { to: '/performance/setup', label: 'Performance setup', icon: Settings2, need: ['PERFORMANCE_CONFIGURE', 'PERFORMANCE_MANAGE'] },
+  { to: '/reference', label: 'Reference data', icon: SlidersHorizontal, need: ['ORG_VIEW'] },
+  { to: '/person-form', label: 'Personal file setup', icon: FileCog, need: ['PERSON_FORM_ADMIN'] },
+  { to: '/users', label: 'Users', icon: UserCog, need: ['USER_ADMIN'] },
+  { to: '/audit', label: 'Audit trail', icon: History, need: ['AUDIT_VIEW'] },
 ];
 
 /** Requests this user can decide on: submitted, and prepared by someone else. */
@@ -115,8 +124,8 @@ function Shell() {
           <div className="gold-rule mt-3" />
         </div>
         <nav aria-label="Main" className="flex-1 space-y-0.5 overflow-y-auto px-2">
-          {nav.filter((n) => can(n.need)).map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to === '/'}
+          {nav.filter((n) => n.need.length === 0 || n.need.some(can)).map(({ to, label, icon: Icon }) => (
+            <NavLink key={to} to={to} end={to === '/' || to === '/performance'}
               className={({ isActive }) => `flex items-center gap-2.5 rounded-lg px-2.5 py-2 font-semibold ${isActive ? 'bg-white/10 text-gold-bright shadow-[inset_3px_0_0_var(--color-gold-bright)]' : 'text-white/75 hover:bg-white/5 hover:text-white'}`}>
               <Icon className="size-4.5 shrink-0" /> <span className="flex-1">{t(label)}</span>
               {to === '/approvals' && waiting.count > 0 && <span className="rounded-full bg-gold-bright px-1.5 text-[12px] font-bold text-navy-deep">{waiting.count}</span>}
@@ -160,7 +169,11 @@ function Shell() {
               {can('PERSON_FORM_ADMIN') && <Route path="/person-form" element={<FormSetup />} />}
               {can('USER_ADMIN') && <Route path="/users" element={<UsersPage />} />}
               {can('AUDIT_VIEW') && <Route path="/audit" element={<Audit />} />}
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="/performance" element={<Appraisals />} />
+              <Route path="/performance/:id" element={<AppraisalPage />} />
+              {(can('PERFORMANCE_MANAGE') || can('PERFORMANCE_DECIDE')) && <Route path="/performance/careers" element={<Careers />} />}
+              {(can('PERFORMANCE_CONFIGURE') || can('PERFORMANCE_MANAGE')) && <Route path="/performance/setup" element={<PerformanceSetup />} />}
+              <Route path="*" element={<Navigate to={can('ORG_VIEW') ? '/' : '/performance'} replace />} />
             </Routes>
           </Suspense>
         </main>

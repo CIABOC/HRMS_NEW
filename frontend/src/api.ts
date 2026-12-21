@@ -53,9 +53,11 @@ export const query = (params: Record<string, string | number | null | undefined>
 export type Permission =
   | 'ORG_VIEW' | 'ORG_EDIT' | 'ORG_APPROVE' | 'MASTER_EDIT' | 'ESTABLISHMENT_EDIT' | 'ESTABLISHMENT_EXCEPTION'
   | 'CADRE_EDIT' | 'CADRE_APPROVE' | 'CADRE_EXCEPTION_APPROVE' | 'EXPORT' | 'AUDIT_VIEW' | 'USER_ADMIN'
-  | 'PERSON_VIEW' | 'PERSON_EDIT' | 'PERSON_FORM_ADMIN';
+  | 'PERSON_VIEW' | 'PERSON_EDIT' | 'PERSON_FORM_ADMIN' | 'PERFORMANCE_CONFIGURE' | 'PERFORMANCE_MANAGE' | 'PERFORMANCE_DECIDE'
+  | 'WORKFLOW_ADMIN';
 
-export interface Me { username: string; displayName: string; permissions: Permission[] }
+/** scopes: for each permission, the units it is limited to; an empty list means the whole Commission. */
+export interface Me { username: string; displayName: string; permissions: Permission[]; scopes: Record<string, number[]> }
 
 export interface Named { id: number; code: string; nameEn: string; nameSi: string | null; nameTa: string | null }
 
@@ -130,7 +132,10 @@ export interface PostDetail {
   versions: { from: string; lastDay: string | null; replacedSameDay: boolean; unitId: number; reportsToId: number | null; reportsTo: string | null; status: PostStatus; source: string; recordedBy: string }[];
 }
 export interface Employee { id: number; employeeNo: string; fullName: string; nameWithInitials: string; active: boolean; currentPostNo: string | null; personId: number | null }
-export interface UserRow { id: number; username: string; displayName: string; active: boolean; locked: boolean; lastLoginAt: string | null; roles: string[] }
+export interface UserRow {
+  id: number; username: string; displayName: string; active: boolean; locked: boolean; lastLoginAt: string | null; roles: string[];
+  currentRoles: string[]; employeeId: number | null;
+}
 export interface RoleRow { code: string; name: string; permissions: Permission[] }
 export interface AuditRow {
   id: number; occurredAt: string; username: string; action: string; entityType: string; entityId: number | null; summary: string; reason: string | null;
@@ -155,6 +160,8 @@ export interface FormSection {
 export interface DocumentType {
   id: number; code: string; nameEn: string; nameSi: string | null; nameTa: string | null; parentId: number | null; required: boolean;
   help: string | null; sortOrder: number; active: boolean;
+  /** PDF: scanned images are turned into a PDF when uploaded. PDF_OR_IMAGE: images are kept as they are. */
+  fileFormat: 'PDF' | 'PDF_OR_IMAGE';
 }
 
 /** The answers on a data sheet, keyed by field code. */
@@ -175,4 +182,90 @@ export interface VersionInfo { id: number; versionNo: number; source: FileSource
 export interface PersonDocument {
   id: number; documentTypeId: number; documentDate: string | null; referenceNo: string | null; remarks: string | null; createdBy: string; createdAt: string;
   files: Attachment[];
+}
+
+// ---- performance --------------------------------------------------------------------------------------------------
+
+export type Measure = 'NUMBER' | 'PERCENTAGE' | 'TIMELINESS' | 'MILESTONE' | 'QUALITY';
+export type Direction = 'HIGHER' | 'LOWER';
+export type Component = 'BEHAVIOUR' | 'DEVELOPMENT';
+export interface Kpi {
+  id: number; code: string; name: string; description: string | null; jobFamily: string | null; measure: Measure; direction: Direction;
+  unitLabel: string | null; defaultTarget: number | null; cap: number | null; active: boolean; updatedBy: string; updatedAt: string;
+}
+export interface Criterion { id: number; code: string; name: string; description: string | null; component: Component; active: boolean }
+export interface KpiSetItem { id: number; kpiId: number | null; criterionId: number | null; weight: number; target: number | null; sortOrder: number }
+export interface KpiSet { id: number; name: string; jobFamily: string | null; designationId: number | null; active: boolean; items: KpiSetItem[] }
+export interface PolicyConfig {
+  workWeight: number; behaviourWeight: number; developmentWeight: number; scoreCap: number; demeritCap: number;
+  severities: { code: string; name: string; points: number }[]; ratingScale: { label: string; score: number }[];
+  bands: { min: number; category: string; recommendation: string }[];
+  incrementMinNepi: number; cpiWeights: number[]; cpiMinYearNepi: number;
+  priWeights: { career: number; qualifications: number; experience: number; merit: number };
+}
+export interface PolicyVersion {
+  id: number; versionNo: number; status: 'DRAFT' | 'PUBLISHED'; effectiveFrom: string | null; config: PolicyConfig; note: string | null;
+  createdBy: string; createdAt: string; publishedBy: string | null; publishedAt: string | null;
+}
+export type PeriodStatus = 'PLANNING' | 'OPEN' | 'CLOSED';
+export interface Period { id: number; code: string; name: string; startDate: string; endDate: string; status: PeriodStatus; policyVersionId: number }
+export interface Objective { id: number; periodId: number; unitId: number | null; parentId: number | null; title: string; description: string | null; sortOrder: number }
+
+export type AppraisalStatus = 'PLANNING' | 'IN_PROGRESS' | 'SUPERVISOR_REVIEW' | 'REVIEW' | 'APPROVED' | 'APPEALED' | 'FINAL';
+export type Part = 'EMPLOYEE' | 'SUPERVISOR' | 'REVIEWER' | 'HR' | 'DECIDER';
+export interface AppraisalSummary {
+  id: number; periodId: number; period: string; employeeId: number; employeeNo: string; employeeName: string; supervisor: string; reviewer: string;
+  status: AppraisalStatus; nepi: number | null; category: string | null; parts: Part[]; actionNeeded: boolean;
+}
+export interface Line {
+  id: number; kpiId: number | null; objectiveId: number | null; title: string; measure: Measure; direction: Direction; unitLabel: string | null;
+  target: number; weight: number; cap: number | null; selfActual: number | null; actual: number | null; selfNote: string | null;
+  supervisorNote: string | null; excludedReason: string | null; sortOrder: number;
+}
+export interface Rating { id: number; criterionId: number; name: string; component: Component; weight: number; selfScore: number | null; score: number | null; note: string | null }
+export interface Demerit {
+  id: number; eventDate: string; description: string; severity: string; points: number; status: 'PROPOSED' | 'APPROVED' | 'OVERTURNED';
+  employeeResponse: string | null; proposedBy: string; proposedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null;
+}
+export interface ScoreResult {
+  lines: { id: number; title: string; target: number; actual: number | null; weight: number; effectiveWeight: number; score: number | null; points: number | null; excluded: boolean }[];
+  behaviour: { id: number; name: string; weight: number; effectiveWeight: number; score: number | null; points: number | null }[];
+  development: { id: number; name: string; weight: number; effectiveWeight: number; score: number | null; points: number | null }[];
+  components: { name: string; policyWeight: number; effectiveWeight: number; score: number | null; contribution: number | null }[];
+  gepi: number | null; demeritsApproved: number; demeritCap: number; dmi: number; nepi: number | null; category: string | null;
+  recommendation: string | null; complete: boolean; missing: string[];
+}
+export interface AppraisalEvent { id: number; occurredAt: string; username: string; action: string; fromStatus: string | null; toStatus: string | null; remarks: string | null }
+export type IncrementDecision = 'PENDING' | 'APPROVED' | 'WITHHELD' | 'DEFERRED';
+export interface Increment {
+  id: number; appraisalId: number; performanceOk: boolean; efficiencyBarOk: boolean | null; serviceOk: boolean | null; currentBasic: number | null;
+  incrementAmount: number | null; decision: IncrementDecision; decisionReason: string | null; authorityRef: string | null; preparedBy: string;
+  preparedAt: string; decidedBy: string | null; decidedAt: string | null;
+}
+export interface AppraisalView {
+  id: number; period: Period; employeeId: number; employeeNo: string; employeeName: string; employeeHasAccount: boolean; supervisor: string; reviewer: string;
+  status: AppraisalStatus; statusLabel: string; employeeAgreed: boolean; supervisorAgreed: boolean; employeeComment: string | null;
+  supervisorComment: string | null; reviewerComment: string | null; appealReason: string | null; appealOutcome: 'UPHELD' | 'REVISED' | null;
+  appealDecision: string | null; appealDecidedBy: string | null; acknowledgedAt: string | null; approvedBy: string | null; approvedAt: string | null;
+  policyVersionId: number; policy: PolicyConfig; lines: Line[]; ratings: Rating[]; demerits: Demerit[]; result: ScoreResult; selfResult: ScoreResult;
+  frozenResult: ScoreResult | null; nepi: number | null; category: string | null; planProblems: string[]; parts: Part[]; actions: string[];
+  evidence: Attachment[]; lineEvidence: Record<string, Attachment[]>; history: AppraisalEvent[]; increment: Increment | null; version: number;
+}
+export interface Officer { username: string; displayName: string; employeeId: number | null }
+export interface IncrementRow {
+  appraisalId: number; employeeId: number; employeeNo: string; employeeName: string; nepi: number; category: string; recommendation: string;
+  performanceOk: boolean; increment: Increment | null; newBasic: number | null; eligible: boolean;
+}
+export interface Cpi {
+  periods: { period: string; nepi: number; weight: number; contribution: number; belowMinimum: boolean }[];
+  cpi: number | null; simpleAverage: number | null; periodsExpected: number; allYearsSatisfactory: boolean; minimum: number;
+}
+export interface Pri { parts: { name: string; weight: number; score: number; contribution: number }[]; pri: number }
+export interface Career {
+  employeeId: number; employeeNo: string; employeeName: string; cpi: Cpi; priWeights: PolicyConfig['priWeights'];
+  assessments: { id: number; scheme: string; cpi: number; pri: number; notes: string | null; assessedBy: string; assessedAt: string }[];
+}
+export interface PerformanceReport {
+  period: string; byStatus: Record<string, number>; byCategory: Record<string, number>; averageNepi: number | null;
+  rows: { appraisalId: number; employeeNo: string; employeeName: string; status: AppraisalStatus; nepi: number | null; category: string | null; supervisor: string; reviewer: string }[];
 }

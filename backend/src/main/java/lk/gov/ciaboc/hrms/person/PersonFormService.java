@@ -35,7 +35,7 @@ public class PersonFormService {
             String relationship, String help, int sortOrder, boolean active, List<FieldDto> fields) {}
 
     public record DocumentTypeDto(Long id, String code, String nameEn, String nameSi, String nameTa, Long parentId, boolean required, String help,
-            int sortOrder, boolean active) {}
+            int sortOrder, boolean active, DocumentType.FileFormat fileFormat) {}
 
     @Transactional(readOnly = true)
     public List<SectionDto> form() {
@@ -49,7 +49,7 @@ public class PersonFormService {
     @Transactional(readOnly = true)
     public List<DocumentTypeDto> documentTypes() {
         return documentTypes.findAll(Sort.by("sortOrder", "code")).stream().map(d -> new DocumentTypeDto(d.getId(), d.getCode(), d.getNameEn(),
-                d.getNameSi(), d.getNameTa(), d.getParentId(), d.isRequired(), d.getHelp(), d.getSortOrder(), d.isActive())).toList();
+                d.getNameSi(), d.getNameTa(), d.getParentId(), d.isRequired(), d.getHelp(), d.getSortOrder(), d.isActive(), d.getFileFormat())).toList();
     }
 
     // ---- sections ------------------------------------------------------------------------------------------------------
@@ -177,7 +177,7 @@ public class PersonFormService {
     // ---- document checklist ----------------------------------------------------------------------------------------------
 
     public record DocumentTypeInput(String code, String nameEn, String nameSi, String nameTa, Long parentId, boolean required, String help,
-            int sortOrder, boolean active) {}
+            int sortOrder, boolean active, DocumentType.FileFormat fileFormat) {}
 
     @Transactional
     public void createDocumentType(DocumentTypeInput in) {
@@ -212,6 +212,7 @@ public class PersonFormService {
         d.setNameTa(opt(in.nameTa(), 250));
         d.setParentId(in.parentId());
         d.setRequired(in.required());
+        d.setFileFormat(in.fileFormat() == null ? DocumentType.FileFormat.PDF : in.fileFormat());
         d.setHelp(opt(in.help(), 500));
         d.setSortOrder(in.sortOrder());
         d.setActive(in.active());

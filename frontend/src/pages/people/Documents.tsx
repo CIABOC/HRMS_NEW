@@ -43,7 +43,7 @@ export function Documents({ personId }: { personId: number }) {
         <div className="flex flex-wrap items-center gap-2">
           <Icon className={`size-4.5 shrink-0 ${list.length ? 'text-green-ink' : t.required ? 'text-amber-line' : 'text-[#b6bdcb]'}`} aria-hidden />
           <span className="w-12 shrink-0 font-semibold text-ink-2">{t.code}</span>
-          <span className="min-w-0 flex-1">{typeName(t, lang)}{t.required && !list.length && <span className="ml-2 text-[12.5px] font-semibold text-amber-ink">Needed</span>}</span>
+          <span className="min-w-0 flex-1">{typeName(t, lang)}{t.fileFormat === 'PDF' && <span className="ml-2 rounded bg-navy-tint px-1.5 text-[11px] font-semibold text-navy-deep">PDF</span>}{t.required && !list.length && <span className="ml-2 text-[12.5px] font-semibold text-amber-ink">Needed</span>}</span>
           {editable && t.active && <Button look="quiet" className="!py-0.5" onClick={() => setAdding(t)}><FilePlus2 className="size-4" /> File a document</Button>}
         </div>
         {list.length > 0 && (
@@ -78,7 +78,7 @@ export function Documents({ personId }: { personId: number }) {
           <p className="font-bold text-navy-deep">{filed} of {required.length} needed documents filed</p>
           <div className="mt-1.5 h-2 max-w-md overflow-hidden rounded-full bg-gold-soft"><div className="h-full bg-gold-bar" style={{ width: `${required.length ? (filed / required.length) * 100 : 100}%` }} /></div>
         </div>
-        <p className="text-[12.5px] text-ink-2">PDF, PNG or JPEG, up to 10 MB a page. Every view and download is recorded in the audit trail.</p>
+        <p className="text-[12.5px] text-ink-2">PDF, PNG or JPEG, up to 10 MB a page. Scans of documents marked PDF are stored as PDF. Every view and download is recorded in the audit trail.</p>
       </div>
       <ul className="card divide-y divide-rule px-4">
         {top.map((t) => [row(t, false), ...shown.filter((c) => c.parentId === t.id).map((c) => row(c, true))])}
@@ -113,7 +113,7 @@ function FileDialog({ personId, type, name, onClose }: { personId: number; type:
   }, 'Document filed.', onClose);
   return (
     <FormDialog title={`File: ${name}`} onClose={onClose} onSubmit={() => save.mutate(undefined)} busy={save.isPending} action="File the document">
-      <Field label="Scanned document" hint="PDF, PNG or JPEG, up to 10 MB. Add more pages after filing.">
+      <Field label="Scanned document" hint={type.fileFormat === 'PDF' ? 'PDF, or a PNG or JPEG scan that is turned into a PDF; up to 10 MB. Add more pages after filing.' : 'PDF, PNG or JPEG, up to 10 MB. Add more pages after filing.'}>
         {(id) => <input id={id} type="file" required accept=".pdf,.png,.jpg,.jpeg" className="input" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">

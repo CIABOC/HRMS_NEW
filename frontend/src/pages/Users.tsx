@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { api, type RoleRow, type UserRow } from '../api';
+import { api, type Employee, type RoleRow, type UserRow } from '../api';
 import { useI18n } from '../i18n';
 import { showTime, useSave, words } from '../lib';
-import { Badge, Button, CheckField, Empty, FormDialog, Loading, Page, TextField } from '../ui';
+import { Badge, Button, CheckField, Empty, FormDialog, Loading, Page, SelectField, TextField } from '../ui';
 
 export default function Users() {
   const { t } = useI18n();
@@ -32,15 +32,26 @@ export default function Users() {
 
 function UserForm({ user, roles, onClose }: { user?: UserRow; roles: RoleRow[]; onClose: () => void }) {
   const { t } = useI18n();
-  const [f, setF] = useState({ username: user?.username ?? '', displayName: user?.displayName ?? '', password: '', active: user?.active ?? true, roles: user?.roles ?? [] });
-  const save = useSave(() => (user
-    ? api.put('/users/' + user.id, { displayName: f.displayName, active: f.active, roles: f.roles, newPassword: f.password || null })
-    : api.post('/users', { username: f.username, displayName: f.displayName, password: f.password, roles: f.roles })), 'User saved.', onClose);
+  const employees = useQuery({ queryKey: ['employees'], queryFn: () => api.get<Employee[]>('/employees') });
+  const [f, setF] = useState({ username: user?.username ?? '', displayName: user?.displayName ?? '', password: '', active: user?.active ?? true, roles: user?.roles ?? [],
+    employeeId: user?.employeeId ?? null as number | null });
+  const save = useSave(async () => {
+    const saved = user
+      ? await api.put<UserRow>('/users/' + user.id, { displayName: f.displayName, active: f.active, roles: f.roles, newPassword: f.password || null })
+      : await api.post<UserRow>('/users', { username: f.username, displayName: f.displayName, password: f.password, roles: f.roles });
+    const id = user?.id ?? saved?.id;
+    if (id && f.employeeId !== (user?.employeeId ?? null)) await api.put('/users/' + id + '/employee', { employeeId: f.employeeId });
+  }, 'User saved.', onClose);
   return (
     <FormDialog title={user ? `${t('Edit')}: ${user.username}` : 'New user'} onClose={onClose} onSubmit={() => save.mutate(undefined)} busy={save.isPending || f.roles.length === 0}>
       {!user && <TextField label={t('Username')} required maxLength={80} autoComplete="off" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />}
       <TextField label={t('Name')} required maxLength={160} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
       <TextField label={user ? 'Set a new password' : t('Password')} type="password" autoComplete="new-password" required={!user} minLength={10} hint={user ? 'Leave empty to keep the current one. Setting it also unlocks the account.' : 'At least 10 characters'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+      <SelectField label="Employee record" hint="Links the account to the employee, so they can agree goals, evaluate themselves and acknowledge their own appraisal."
+        value={f.employeeId ?? ''} onChange={(e) => setF({ ...f, employeeId: e.target.value ? Number(e.target.value) : null })}>
+        <option value="">None</option>
+        {(employees.data ?? []).filter((e) => e.active || e.id === f.employeeId).map((e) => <option key={e.id} value={e.id}>{e.employeeNo} {e.nameWithInitials}</option>)}
+      </SelectField>
       <fieldset className="space-y-2">
         <legend className="mb-1 font-semibold">Roles</legend>
         {roles.map((r) => (

@@ -12,7 +12,7 @@ import org.hibernate.type.SqlTypes;
 @Setter
 public class Attachment {
 
-    public enum OwnerType { CADRE_REQUEST, STRUCTURE_CHANGE, PERSON_DOCUMENT }
+    public enum OwnerType { CADRE_REQUEST, STRUCTURE_CHANGE, PERSON_DOCUMENT, PERF_LINE, PERF_APPRAISAL }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

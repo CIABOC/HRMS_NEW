@@ -33,7 +33,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain api(HttpSecurity http, AppUserRepository users) throws Exception {
+    SecurityFilterChain api(HttpSecurity http, AppUserRepository users, java.time.Clock clock) throws Exception {
         CsrfTokenRequestAttributeHandler csrf = new CsrfTokenRequestAttributeHandler();
         csrf.setCsrfRequestAttributeName(null); // load eagerly so the cookie is always issued
         return http
@@ -45,7 +45,7 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
-                .addFilterBefore(new AccountRefreshFilter(users), AuthorizationFilter.class)
+                .addFilterBefore(new AccountRefreshFilter(users, clock), AuthorizationFilter.class)
                 .build();
     }
 
@@ -67,12 +67,14 @@ public class SecurityConfig {
         };
     }
 
-    /** Reloads the account on each request, so deactivating a user or changing roles takes effect at once. */
+    /** Reloads the account on each request, so deactivating a user, changing roles or a dated assignment starting or ending takes effect at once. */
     static class AccountRefreshFilter extends OncePerRequestFilter {
         private final AppUserRepository users;
+        private final java.time.Clock clock;
 
-        AccountRefreshFilter(AppUserRepository users) {
+        AccountRefreshFilter(AppUserRepository users, java.time.Clock clock) {
             this.users = users;
+            this.clock = clock;
         }
 
         @Override
@@ -83,7 +85,7 @@ public class SecurityConfig {
                 Optional<AppUser> user = users.findByUsernameIgnoreCase(name).filter(AppUser::isActive);
                 var context = SecurityContextHolder.createEmptyContext();
                 if (user.isPresent()) {
-                    context.setAuthentication(UserService.authentication(user.get()));
+                    context.setAuthentication(UserService.authentication(user.get(), java.time.LocalDate.now(clock)));
                 } else if (request.getSession(false) != null) {
                     request.getSession(false).invalidate();
                 }

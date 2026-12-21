@@ -469,14 +469,28 @@ public class PersonService {
         d.setRemarks(trim(in.remarks(), 1000));
         d.setCreatedBy(CurrentUser.name());
         documents.save(d);
-        attachments.store(Attachment.OwnerType.PERSON_DOCUMENT, d.getId(), p.getPersonNo() + " / " + type.getCode(), fileName, content);
+        Upload u = format(type, fileName, content);
+        attachments.store(Attachment.OwnerType.PERSON_DOCUMENT, d.getId(), p.getPersonNo() + " / " + type.getCode(), u.name(), u.content());
         return d.getId();
     }
 
     @Transactional
     public void addPage(Long id, Long documentId, String fileName, byte[] content) {
         PersonDocument d = document(id, documentId);
-        attachments.store(Attachment.OwnerType.PERSON_DOCUMENT, d.getId(), person(id).getPersonNo(), fileName, content);
+        DocumentType type = documentTypes.findById(d.getDocumentTypeId()).orElseThrow();
+        Upload u = format(type, fileName, content);
+        attachments.store(Attachment.OwnerType.PERSON_DOCUMENT, d.getId(), person(id).getPersonNo(), u.name(), u.content());
+    }
+
+    private record Upload(String name, byte[] content) {}
+
+    /** Documents that must be PDF are kept as PDF: a scanned page image is converted to a one-page PDF. */
+    private static Upload format(DocumentType type, String fileName, byte[] content) {
+        if (type.getFileFormat() != DocumentType.FileFormat.PDF || lk.gov.ciaboc.hrms.common.ImagePdf.isPdf(content)) {
+            return new Upload(fileName, content);
+        }
+        String base = fileName == null || fileName.isBlank() ? "scan" : fileName.replaceFirst("\\.[A-Za-z0-9]{1,5}$", "");
+        return new Upload(base + ".pdf", lk.gov.ciaboc.hrms.common.ImagePdf.fromImage(content));
     }
 
     @Transactional

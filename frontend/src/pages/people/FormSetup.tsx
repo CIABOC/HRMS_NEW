@@ -165,6 +165,7 @@ function ChecklistEditor() {
       <td className={`td font-semibold ${child ? 'pl-8' : ''}`}>{d.code}</td>
       <td className="td">{d.nameEn}</td>
       <td className="td">{d.required ? <Badge tone="gold">Needed</Badge> : <span className="text-ink-2">When relevant</span>}</td>
+      <td className="td">{d.fileFormat === 'PDF' ? <Badge tone="blue">PDF</Badge> : <span className="text-ink-2">PDF or image</span>}</td>
       <td className="td num">{d.sortOrder}</td>
       <td className="td num"><Button look="quiet" className="!py-0" onClick={() => setEdit(d)}>Edit</Button></td>
     </tr>
@@ -174,7 +175,7 @@ function ChecklistEditor() {
       <Button look="primary" onClick={() => setEdit('new')}><Plus className="size-4" /> Add a document</Button>
       <div className="card overflow-x-auto">
         <table className="w-full">
-          <thead><tr><th className="th">No.</th><th className="th">Document</th><th className="th">In every file</th><th className="th num">Order</th><th className="th"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th className="th">No.</th><th className="th">Document</th><th className="th">In every file</th><th className="th">Stored as</th><th className="th num">Order</th><th className="th"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{top.map((d) => [row(d, false), ...list.data.filter((c) => c.parentId === d.id).map((c) => row(c, true))])}</tbody>
         </table>
       </div>
@@ -187,6 +188,7 @@ function DocumentTypeDialog({ item, headings, onClose }: { item?: DocumentType; 
   const [f, setF] = useState({
     code: item?.code ?? '', nameEn: item?.nameEn ?? '', nameSi: item?.nameSi ?? '', nameTa: item?.nameTa ?? '', parentId: item?.parentId ?? null as number | null,
     required: item?.required ?? false, help: item?.help ?? '', sortOrder: item?.sortOrder ?? 0, active: item?.active ?? true,
+    fileFormat: item?.fileFormat ?? 'PDF' as DocumentType['fileFormat'],
   });
   const save = useSave(() => (item ? api.put('/person-form/document-types/' + item.id, f) : api.post('/person-form/document-types', f)), 'Checklist saved.', onClose);
   return (
@@ -203,6 +205,10 @@ function DocumentTypeDialog({ item, headings, onClose }: { item?: DocumentType; 
         <TextField label="Display order" type="number" required value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: Number(e.target.value) })} />
       </div>
       <TextField label="Help" maxLength={500} value={f.help} onChange={(e) => setF({ ...f, help: e.target.value })} />
+      <SelectField label="Stored as" value={f.fileFormat} onChange={(e) => setF({ ...f, fileFormat: e.target.value as DocumentType['fileFormat'] })}
+        hint="PDF: a scanned PNG or JPEG page is turned into a PDF when it is uploaded.">
+        <option value="PDF">PDF</option><option value="PDF_OR_IMAGE">PDF or image, kept as uploaded</option>
+      </SelectField>
       <CheckField label="Needed in every personal file" checked={f.required} onChange={(e) => setF({ ...f, required: e.target.checked })} />
       <CheckField label="In use: documents can be filed under it" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />
     </FormDialog>

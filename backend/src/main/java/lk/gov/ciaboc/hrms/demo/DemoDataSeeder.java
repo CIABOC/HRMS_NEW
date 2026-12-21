@@ -52,6 +52,7 @@ public class DemoDataSeeder {
     private final PostRepository posts;
     private final PostOccupancyRepository occupancies;
     private final Clock clock;
+    private final lk.gov.ciaboc.hrms.security.AppUserRepository appUsers;
 
     @Value("${hrms.demo.password}")
     private String password;
@@ -237,8 +238,10 @@ public class DemoDataSeeder {
         return categories.findAll().stream().filter(d -> d.getCode().equals(code)).findFirst().orElseThrow().getId();
     }
 
-    private static void as(String username) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(username, null, AuthorityUtils.NO_AUTHORITIES));
+    /** Acts as the demo user with that user's real permissions, as if signed in. */
+    private void as(String username) {
+        SecurityContextHolder.getContext().setAuthentication(appUsers.findByUsernameIgnoreCase(username)
+                .map(u -> (org.springframework.security.core.Authentication) lk.gov.ciaboc.hrms.security.UserService.authentication(u, LocalDate.now(clock)))
+                .orElseGet(() -> UsernamePasswordAuthenticationToken.authenticated(username, null, AuthorityUtils.NO_AUTHORITIES)));
     }
 }

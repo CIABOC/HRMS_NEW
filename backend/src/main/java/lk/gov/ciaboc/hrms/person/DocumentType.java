@@ -21,4 +21,9 @@ public class DocumentType {
     private String help;
     private int sortOrder;
     private boolean active = true;
+    @Enumerated(EnumType.STRING)
+    private FileFormat fileFormat = FileFormat.PDF;
+
+    /** PDF: kept as PDF, scanned images are converted. PDF_OR_IMAGE: PDF, PNG or JPEG kept as uploaded. */
+    public enum FileFormat { PDF, PDF_OR_IMAGE }
 }

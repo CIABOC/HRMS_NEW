@@ -10,6 +10,9 @@ import java.util.stream.Collectors;
 import lk.gov.ciaboc.hrms.audit.AuditService;
 import lk.gov.ciaboc.hrms.common.BusinessException;
 import lk.gov.ciaboc.hrms.common.NotFoundException;
+import lk.gov.ciaboc.hrms.common.OutOfScopeException;
+import lk.gov.ciaboc.hrms.security.AccessScope;
+import lk.gov.ciaboc.hrms.security.Permission;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -29,6 +32,7 @@ public class EstablishmentController {
     private final lk.gov.ciaboc.hrms.person.PersonService people;
     private final AuditService audit;
     private final Clock clock;
+    private final AccessScope scope;
 
     // ---- posts ---------------------------------------------------------------------------------------------------
 
@@ -104,7 +108,7 @@ public class EstablishmentController {
         Map<Long, String> held = new HashMap<>();
         occupancies.findInForce(LocalDate.now(clock)).stream().filter(o -> o.getBasis() == Basis.PERMANENT)
                 .forEach(o -> held.put(o.getEmployeeId(), postNos.get(o.getPostId())));
-        return employees.findAll(Sort.by("employeeNo")).stream().map(e -> new EmployeeDto(e.getId(), e.getEmployeeNo(), e.getFullName(),
+        return employees.findAll(Sort.by("employeeNo")).stream().filter(e -> visible(Permission.ORG_VIEW, e)).map(e -> new EmployeeDto(e.getId(), e.getEmployeeNo(), e.getFullName(),
                 e.getNameWithInitials(), e.isActive(), held.get(e.getId()), e.getPersonId())).toList();
     }
 
@@ -112,6 +116,7 @@ public class EstablishmentController {
     @PreAuthorize("hasAuthority('ORG_VIEW')")
     @Transactional(readOnly = true)
     public List<OccupancyDto> postings(@PathVariable Long id) {
+        requireVisible(Permission.ORG_VIEW, employees.findById(id).orElseThrow(() -> new NotFoundException("Employee", id)));
         return dtos(occupancies.findByEmployeeIdOrderByEffectiveFromDescIdDesc(id), postNos());
     }
 
@@ -119,6 +124,7 @@ public class EstablishmentController {
     @PreAuthorize("hasAuthority('ESTABLISHMENT_EDIT')")
     @Transactional
     public void createEmployee(@Valid @RequestBody EmployeeInput in) {
+        scope.requireEverywhere(Permission.ESTABLISHMENT_EDIT, "register an employee who is not yet posted to a unit");
         if (employees.existsByEmployeeNoIgnoreCase(in.employeeNo().trim())) {
             throw new BusinessException("Employee number " + in.employeeNo().trim() + " is already in use.");
         }
@@ -132,10 +138,28 @@ public class EstablishmentController {
     @Transactional
     public void updateEmployee(@PathVariable Long id, @Valid @RequestBody EmployeeInput in) {
         Employee e = employees.findById(id).orElseThrow(() -> new NotFoundException("Employee", id));
+        requireVisible(Permission.ESTABLISHMENT_EDIT, e);
         if (!in.active() && e.isActive() && !occupancies.findPermanentReaching(id, LocalDate.now(clock)).isEmpty()) {
             throw new BusinessException(e.getNameWithInitials() + " still holds a post. Record the end of that posting first.");
         }
         saveEmployee(e, in, "UPDATE", "Updated employee ");
+    }
+
+    /**
+     * Whether the user may see or change an employee: everyone, for a permission held for the whole Commission;
+     * otherwise employees who hold or cover a post in the user's units today. With ORG_VIEW, active employees who are
+     * not posted anywhere are listed too, so that they can be chosen for an appointment.
+     */
+    private boolean visible(Permission p, Employee e) {
+        Set<Long> units = scope.units(p);
+        if (units == null) return true;
+        Set<Long> unitsOfEmployee = scope.unitsOfEmployees().getOrDefault(e.getId(), Set.of());
+        if (unitsOfEmployee.isEmpty()) return p == Permission.ORG_VIEW && e.isActive();
+        return unitsOfEmployee.stream().anyMatch(units::contains);
+    }
+
+    private void requireVisible(Permission p, Employee e) {
+        if (!visible(p, e)) throw new OutOfScopeException(e.getNameWithInitials() + " works outside the organizational units you are responsible for.");
     }
 
     private void saveEmployee(Employee e, EmployeeInput in, String action, String verb) {

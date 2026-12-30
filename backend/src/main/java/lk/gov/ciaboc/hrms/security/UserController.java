@@ -31,7 +31,7 @@ public class UserController {
 
     /** roles: held for the whole Commission today or later; currentRoles: every role in force today, unit-limited ones included. */
     public record UserDto(Long id, String username, String displayName, boolean active, boolean locked, Instant lastLoginAt, List<String> roles,
-            List<String> currentRoles, Long employeeId) {}
+            List<String> currentRoles, Long employeeId, String email) {}
 
     public record RoleDto(String code, String name, List<String> permissions) {}
 
@@ -41,10 +41,10 @@ public class UserController {
     public record LoginDto(Instant at, String action, String summary, String ipAddress) {}
 
     public record CreateUser(@NotBlank @Size(max = 80) String username, @NotBlank @Size(max = 160) String displayName,
-            @NotBlank String password, @NotEmpty Set<String> roles) {}
+            @NotBlank String password, @NotEmpty Set<String> roles, String email) {}
 
     public record UpdateUser(@NotBlank @Size(max = 160) String displayName, @NotNull Boolean active, @NotNull Set<String> roles,
-            String newPassword) {}
+            String newPassword, String email) {}
 
     public record AssignInput(@NotBlank String roleCode, Long unitId, @NotNull LocalDate from, LocalDate lastDay,
             @NotBlank @Size(max = 2000) String reason) {}
@@ -57,7 +57,7 @@ public class UserController {
         LocalDate today = LocalDate.now(clock);
         return new UserDto(u.getId(), u.getUsername(), u.getDisplayName(), u.isActive(),
                 u.getLockedUntil() != null && u.getLockedUntil().isAfter(Instant.now()), u.getLastLoginAt(),
-                service.wholeCommissionRoles(u), u.roleCodes(today), u.getEmployeeId());
+                service.wholeCommissionRoles(u), u.roleCodes(today), u.getEmployeeId(), u.getEmail());
     }
 
     @GetMapping
@@ -75,12 +75,12 @@ public class UserController {
 
     @PostMapping
     public UserDto create(@Valid @RequestBody CreateUser b) {
-        return dto(service.create(b.username(), b.displayName(), b.password(), b.roles()));
+        return dto(service.create(b.username(), b.displayName(), b.password(), b.roles(), b.email()));
     }
 
     @PutMapping("/{id}")
     public UserDto update(@PathVariable Long id, @Valid @RequestBody UpdateUser b) {
-        return dto(service.update(id, b.displayName(), b.active(), b.roles(), b.newPassword()));
+        return dto(service.update(id, b.displayName(), b.active(), b.roles(), b.newPassword(), b.email()));
     }
 
     @GetMapping("/{id}/assignments")

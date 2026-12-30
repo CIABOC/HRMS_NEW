@@ -2,11 +2,40 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, query, type AppraisalSummary, type AppraisalView, type Employee, type Officer } from '../../api';
+import { api, query, type AppraisalStatus, type AppraisalSummary, type AppraisalView, type Employee, type Officer } from '../../api';
 import { useI18n } from '../../i18n';
 import { useCan, useSave, words } from '../../lib';
 import { Badge, Button, Empty, FormDialog, Loading, Page, SelectField, Tabs } from '../../ui';
-import { AppraisalBadge, n2, useKpiSets, usePeriods } from './shared';
+import { AppraisalBadge, n2, statusLabel, useKpiSets, usePeriods } from './shared';
+
+/** What the person who must act next is asked to do, in the words of the appraisal page. */
+const todo: Record<AppraisalStatus, string> = {
+  PLANNING: 'Agree the goals', IN_PROGRESS: 'Record achievements', SUPERVISOR_REVIEW: 'Check the achievements', REVIEW: 'Review and approve',
+  APPROVED: 'Acknowledge or appeal', APPEALED: 'Decide the appeal', FINAL: '',
+};
+const ORDER: AppraisalStatus[] = ['PLANNING', 'IN_PROGRESS', 'SUPERVISOR_REVIEW', 'REVIEW', 'APPROVED', 'APPEALED', 'FINAL'];
+
+/** How far the appraisals in view have got: one count per stage. */
+function Progress({ rows }: { rows: AppraisalSummary[] }) {
+  if (rows.length === 0) return null;
+  const count = (s: AppraisalStatus) => rows.filter((a) => a.status === s).length;
+  const final = count('FINAL');
+  return (
+    <section className="card p-4" aria-label="Progress of these appraisals">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-bold">Progress</h2>
+        <span className="text-ink-2"><b className="text-ink">{final}</b> of {rows.length} final ({Math.round((final / rows.length) * 100)}%)</span>
+      </div>
+      <div className="flex h-2.5 overflow-hidden rounded-full bg-[#eceff4]">
+        {ORDER.map((s, i) => count(s) > 0 && <span key={s} title={`${statusLabel[s]}: ${count(s)}`} className={s === 'APPEALED' ? 'bg-red-ink' : s === 'FINAL' ? 'bg-green-ink' : 'bg-navy-deep'}
+          style={{ width: `${(count(s) / rows.length) * 100}%`, opacity: s === 'FINAL' || s === 'APPEALED' ? 1 : 0.3 + i * 0.12 }} />)}
+      </div>
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4 lg:grid-cols-7">
+        {ORDER.map((s) => <div key={s} className="flex flex-col-reverse justify-end"><dt className="text-[12.5px] text-ink-2">{statusLabel[s]}</dt><dd className="text-lg font-bold tabular-nums">{count(s)}</dd></div>)}
+      </dl>
+    </section>
+  );
+}
 
 /** Appraisals the user takes part in, and those of the units an HR officer is responsible for. */
 export default function Appraisals() {
@@ -33,7 +62,8 @@ export default function Appraisals() {
     </>}>
       <Tabs tabs={[['todo', `Waiting for me (${list.data.filter((a) => a.actionNeeded).length})`], ['mine', 'Mine, as employee, supervisor or reviewer'], ['all', 'All I can see']]}
         value={view} onChange={setView} />
-      {rows.length === 0 ? <Empty>No appraisals here.</Empty> : (
+      {view === 'all' && <Progress rows={rows} />}
+      {rows.length === 0 ? <Empty>{view === 'todo' ? 'Nothing is waiting for you. Appraisals that need you appear here.' : 'No appraisals here.'}</Empty> : (
         <div className="card overflow-x-auto">
           <table className="w-full">
             <thead><tr>
@@ -44,7 +74,7 @@ export default function Appraisals() {
               <tr key={a.id} className="hover:bg-canvas">
                 <td className="td"><Link className="link font-semibold" to={`/performance/${a.id}`}>{a.employeeNo} {a.employeeName}</Link></td>
                 <td className="td">{a.period}</td><td className="td">{a.supervisor}</td><td className="td">{a.reviewer}</td>
-                <td className="td"><AppraisalBadge status={a.status} /> {a.actionNeeded && <Badge tone="gold">Action needed</Badge>}</td>
+                <td className="td"><AppraisalBadge status={a.status} /> {a.actionNeeded && todo[a.status] && <Badge tone="gold">You: {todo[a.status].toLowerCase()}</Badge>}</td>
                 <td className="td num">{n2(a.nepi)}</td><td className="td">{a.category ?? '–'}</td>
                 <td className="td text-ink-2">{a.parts.map((p) => (p === 'HR' ? 'HR' : words(p))).join(', ')}</td>
               </tr>

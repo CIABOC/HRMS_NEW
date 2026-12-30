@@ -15,6 +15,8 @@ import lk.gov.ciaboc.hrms.establishment.PostStatus;
 import lk.gov.ciaboc.hrms.establishment.PostVersion;
 import lk.gov.ciaboc.hrms.establishment.PostVersionRepository;
 import lk.gov.ciaboc.hrms.security.CurrentUser;
+import lk.gov.ciaboc.hrms.workflow.WorkflowInstance;
+import lk.gov.ciaboc.hrms.workflow.WorkflowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -44,6 +46,10 @@ public class ChangeSetService {
     private final OfficialRecordLock lock;
     private final RequestNumbers numbers;
     private final Clock clock;
+    private final WorkflowService workflow;
+
+    /** The approval process of structure changes in the workflow engine. */
+    public static final String PROCESS = "STRUCTURE_CHANGE";
 
     public record Details(String title, LocalDate effectiveDate, String reason, String referenceNo) {}
 
@@ -229,6 +235,11 @@ public class ChangeSetService {
         s.setDecidedAt(null);
         s.setDecisionRemarks(null);
         audit.record("SUBMIT", ENTITY, id, "Submitted " + s.getChangeNo() + " for approval", s.getReason(), null);
+        Map<String, Object> facts = new LinkedHashMap<>();
+        facts.put("changes", list.size());
+        facts.put("unitsCreated", list.stream().filter(i -> i.getItemType() == ChangeType.CREATE_UNIT).count());
+        facts.put("unitsClosed", list.stream().filter(i -> i.getItemType() == ChangeType.CLOSE_UNIT).count());
+        workflow.start(new WorkflowService.Start(PROCESS, id, s.getChangeNo(), s.getTitle(), null, facts, s.getCreatedBy()));
         return dto(s);
     }
 
@@ -238,6 +249,8 @@ public class ChangeSetService {
         StructureChangeSet s = decidable(id);
         List<StructureChangeItem> list = items.findByChangeSetIdOrderById(id);
         requireValid(s, list);
+        // Earlier stages only record their approval; the structure changes when the last stage approves.
+        if (!workflow.approve(PROCESS, id, remarks)) return dto(s);
         StructureNames.Lookup names = structureNames.load();
         apply(s, list);
         decide(s, RequestStatus.APPROVED, remarks);
@@ -261,6 +274,7 @@ public class ChangeSetService {
     public ChangeSetDto refuse(Long id, RequestStatus outcome, String remarks) {
         StructureChangeSet s = decidable(id);
         if (blank(remarks)) throw new BusinessException("Enter remarks that explain the decision.");
+        workflow.refuse(PROCESS, id, outcome == RequestStatus.RETURNED ? WorkflowInstance.Status.RETURNED : WorkflowInstance.Status.REJECTED, remarks);
         decide(s, outcome, remarks);
         if (outcome == RequestStatus.REJECTED) {
             items.findByChangeSetIdOrderById(id).stream().filter(i -> i.getItemType() == ChangeType.CREATE_UNIT)

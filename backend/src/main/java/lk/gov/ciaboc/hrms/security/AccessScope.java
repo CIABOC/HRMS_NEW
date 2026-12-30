@@ -51,11 +51,16 @@ public class AccessScope {
         if (!covers(p, unitId)) throw new OutOfScopeException(what + " is outside the organizational units you are responsible for.");
     }
 
+    /** For actions that are not tied to one unit, such as registering someone who is not posted anywhere yet. */
+    public void requireEverywhere(Permission p, String what) {
+        if (!everywhere(p)) throw new OutOfScopeException("Only users responsible for the whole Commission can " + what + ".");
+    }
+
     /** The units and every unit below them today. */
     public Set<Long> below(Collection<Long> roots) {
         if (roots.isEmpty()) return Set.of();
         LocalDate d = LocalDate.now(clock);
-        String seeds = roots.stream().map(id -> "(" + id.longValue() + ")").collect(Collectors.joining(","));
+        String seeds = roots.stream().map(id -> "(" + id.longValue() + "::bigint)").collect(Collectors.joining(","));
         return new HashSet<>(jdbc.queryForList("""
                 WITH RECURSIVE cur AS (
                     SELECT unit_id, parent_id FROM org_unit_version WHERE effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)),

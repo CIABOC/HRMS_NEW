@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { api, type ChangeSet } from '../../api';
-import { Decide } from '../../components/Decide';
+import { Decide, WorkflowTrail } from '../../components/Decide';
 import { useI18n } from '../../i18n';
 import { showDate, showTime, useCan, useSave } from '../../lib';
 import { AreaField, Button, DateInput, Documents, FormDialog, Issues, StatusBadge, TextField } from '../../ui';
@@ -56,13 +56,14 @@ export function DraftBar({ draft, onClose }: { draft: ChangeSet; onClose: () => 
             <Button onClick={() => save.mutate(undefined)} disabled={save.isPending}>{t('Save draft')}</Button>
             <Button look="primary" onClick={() => setSubmitting(true)} disabled={draft.items.length === 0 || draft.issues.length > 0}>{t('Submit for approval')}</Button>
           </> : <>
-            {draft.status === 'SUBMITTED' && <Decide base={path} request={draft} permission="ORG_APPROVE" blocked={draft.issues.length > 0} />}
+            {draft.status === 'SUBMITTED' && <Decide base={path} process="STRUCTURE_CHANGE" subjectId={draft.id} blocked={draft.issues.length > 0} />}
             <Button onClick={onClose}>{t('Close')}</Button>
           </>}
         </div>
       </div>
       {draft.decisionRemarks && <p className="mt-2"><b>{draft.decidedBy}:</b> {draft.decisionRemarks}</p>}
       {draft.issues.length > 0 && <div className="mt-2"><Issues list={draft.issues} /></div>}
+      {list && draft.status !== 'DRAFT' && <div className="mt-2 max-h-72 overflow-y-auto"><WorkflowTrail process="STRUCTURE_CHANGE" subjectId={draft.id} /></div>}
       {list && (
         <div className="mt-2 grid max-h-44 gap-x-8 gap-y-3 overflow-y-auto md:grid-cols-[2fr_1fr]">
           {draft.items.length === 0 ? <p className="text-ink-2">No changes yet. Drag a unit or a position to its new place.</p> : (

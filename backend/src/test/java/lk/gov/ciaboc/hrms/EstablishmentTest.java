@@ -60,7 +60,7 @@ class EstablishmentTest extends IntegrationTest {
         approveCadre("FIN", 0, MAR);
         Long a = newEmployee();
         refused(() -> postTo(p, a, MovementType.APPOINTMENT, JUN, null, "reason")).hasMessageContaining("exception permission");
-        as("senior", Permission.ESTABLISHMENT_EXCEPTION);
+        as("senior", Permission.ESTABLISHMENT_EDIT, Permission.ESTABLISHMENT_EXCEPTION);
         refused(() -> postTo(p, a, MovementType.APPOINTMENT, JUN)).hasMessageContaining("Enter the reason");
         postTo(p, a, MovementType.APPOINTMENT, JUN, null, "Court order");
         assertThat(figures("FIN", JUN)).extracting(CadreReportService.Row::approved, CadreReportService.Row::filled, CadreReportService.Row::excess)

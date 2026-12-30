@@ -28,7 +28,7 @@ export default function Cadre() {
 const ExportLink = ({ href }: { href: string }) => {
   const { t } = useI18n();
   const can = useCan();
-  return can('EXPORT') ? <a href={'/api' + href} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[#b9c4d3] bg-white px-3 py-2 font-semibold hover:bg-canvas"><Download className="size-4" /> {t('Export CSV')}</a> : null;
+  return can('EXPORT') ? <a href={'/api' + href} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-2 font-semibold hover:bg-canvas"><Download className="size-4" /> {t('Export CSV')}</a> : null;
 };
 
 const groupings = [['LINE', 'Unit, designation and grade'], ['DESIGNATION', 'Designation'], ['UNIT', 'Unit'], ['DIVISION', 'Division'], ['GRADE', 'Grade']] as const;

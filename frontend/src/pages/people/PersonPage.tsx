@@ -57,7 +57,7 @@ export function NewPerson() {
               <div role="radiogroup" className="flex gap-1.5">
                 {(['EMPLOYEE', 'CANDIDATE'] as const).map((k) => (
                   <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-                    className={`rounded-full border px-3 py-1 font-semibold ${kind === k ? 'border-navy-deep bg-navy-deep text-white' : 'border-[#c9cfdc] bg-white hover:border-gold-bar'}`}>
+                    className={`rounded-full border px-3 py-1 font-semibold ${kind === k ? 'border-navy-deep bg-navy-deep text-white' : 'border-line bg-white hover:border-gold-bar'}`}>
                     {k === 'EMPLOYEE' ? 'A new employee' : 'A candidate'}
                   </button>
                 ))}

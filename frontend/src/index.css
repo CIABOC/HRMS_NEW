@@ -2,22 +2,24 @@
 
 @theme {
   --font-sans: 'Figtree Variable', 'Noto Sans Sinhala', 'Noto Sans Tamil', 'Nirmala UI', 'Iskoola Pota', Latha, system-ui, sans-serif;
-  /* Luxury blue, gold and white */
-  --color-ink: #0b1a3a;
-  --color-ink-2: #4b5876;
-  --color-rule: #e4e1d6;
-  --color-canvas: #f8f7f3;
-  --color-navy: #14306b;
-  --color-navy-deep: #0b1f4d;
-  --color-navy-night: #071533;
-  --color-navy-tint: #e9eef8;
-  --color-gold-ink: #6e5212;
-  --color-gold-bar: #b8902f;
-  --color-gold-bright: #d4af37;
-  --color-gold-pill: #e3cb85;
-  --color-gold-hover: #ecdca9;
-  --color-gold-soft: #f4ead0;
-  --color-gold-tint: #fbf7ea;
+  /* The CIABOC website's colours: deep navy, gold and white on a cool grey page (www.ciaboc.gov.lk) */
+  --color-ink: #0e192b;
+  --color-ink-2: #4f5965;
+  --color-rule: #e4e7ee;
+  --color-line: #c8cfda;
+  --color-canvas: #f3f4f8;
+  --color-navy: #0a3466;
+  --color-navy-deep: #03244d;
+  --color-navy-night: #021a39;
+  --color-navy-tint: #e7edf5;
+  --color-gold: #c89c3b;
+  --color-gold-ink: #7a5a12;
+  --color-gold-bar: #b38a2f;
+  --color-gold-bright: #c89c3b;
+  --color-gold-pill: #dcc489;
+  --color-gold-hover: #eadbb0;
+  --color-gold-soft: #f5ecd5;
+  --color-gold-tint: #fbf7ec;
   /* Warnings and "changed in draft": orange, so they stand apart from the gold */
   --color-amber-ink: #8a3c00;
   --color-amber-tint: #ffecdc;
@@ -34,15 +36,19 @@
   h1, h2, h3 { text-wrap: balance; }
   button, select, [role='button'] { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
-  :focus-visible { outline: 2px solid var(--color-gold-bar); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--color-navy); outline-offset: 2px; }
+  /* On navy (menu, careers banner) the ring is gold, so it stays visible. */
+  .on-dark :focus-visible { outline-color: var(--color-gold); }
   h1 { color: var(--color-navy-deep); }
   table { font-variant-numeric: tabular-nums; }
 }
 
 @layer components {
-  .card { @apply rounded-xl border border-rule bg-white shadow-[0_1px_3px_rgb(11_31_77/0.06)]; }
-  .input { @apply w-full rounded-lg border border-[#c9cfdc] bg-white px-3 py-2 text-ink placeholder:text-ink-2/70 disabled:bg-canvas disabled:text-ink-2; }
-  .th { @apply border-b border-rule px-3 py-2 text-left text-[12.5px] font-semibold text-ink-2; }
+  .card { @apply rounded-lg border border-rule bg-white shadow-[0_1px_2px_rgb(3_36_77/0.05),0_2px_8px_rgb(3_36_77/0.04)]; }
+  .input { @apply w-full rounded-md border border-line bg-white px-3 py-2 text-ink transition-colors placeholder:text-ink-2/70 hover:border-[#aeb7c6] focus:border-navy disabled:bg-canvas disabled:text-ink-2; }
+  .th { @apply border-b border-rule bg-[#f8f9fb] px-3 py-2.5 text-left text-[12px] font-semibold tracking-wide text-ink-2 uppercase; }
+  /* A short gold bar under a heading, as on the CIABOC website. */
+  .heading-bar { @apply mt-2 block h-[3px] w-10 rounded-full bg-gold; }
   .td { @apply border-b border-rule/70 px-3 py-2 align-top; }
   .num { @apply text-right; }
   .link { @apply font-medium text-navy-deep underline-offset-2 hover:underline; }
@@ -66,8 +72,10 @@
 .chart-list > li::after { content: ''; position: absolute; left: -10px; top: 23px; width: 10px; height: 2px; background: var(--color-gold-pill); }
 
 .drop-ok { box-shadow: 0 0 0 2px var(--color-gold-bar); background: var(--color-gold-tint); border-radius: 14px; }
+/* Login page: the left panel, deep navy, lighter at the bottom as in the CIABOC style */
+.login-panel { background: linear-gradient(180deg, #0f1f45 0%, #14295a 60%, #1b3163 100%); }
 /* A thin gold rule, used under the brand and page headers */
-.gold-rule { height: 2px; background: linear-gradient(90deg, var(--color-gold-bright), var(--color-gold-pill) 60%, transparent); }
+.gold-rule { height: 2px; background: linear-gradient(90deg, var(--color-gold), var(--color-gold-pill) 60%, transparent); }
 .drop-bad { box-shadow: 0 0 0 2px var(--color-red-ink); background: var(--color-red-tint); border-radius: 14px; }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -5,7 +5,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -33,20 +38,44 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain api(HttpSecurity http, AppUserRepository users, java.time.Clock clock) throws Exception {
+    SecurityFilterChain api(HttpSecurity http, AppUserRepository users, java.time.Clock clock,
+            @Value("${hrms.public.allowed-origins:}") List<String> websiteOrigins) throws Exception {
         CsrfTokenRequestAttributeHandler csrf = new CsrfTokenRequestAttributeHandler();
         csrf.setCsrfRequestAttributeName(null); // load eagerly so the cookie is always issued
         return http
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/auth/login", "/actuator/health/**", "/error").permitAll()
+                        // The careers page: published vacancies and the application form, for anyone.
+                        .requestMatchers("/api/public/**").permitAll()
                         .anyRequest().authenticated())
-                .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()).csrfTokenRequestHandler(csrf))
+                // Public requests carry no session, so there is nothing for a forged request to borrow.
+                .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()).csrfTokenRequestHandler(csrf)
+                        .ignoringRequestMatchers("/api/public/**"))
+                .cors(c -> c.configurationSource(websiteCors(websiteOrigins)))
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .addFilterBefore(new AccountRefreshFilter(users, clock), AuthorizationFilter.class)
                 .build();
+    }
+
+    /**
+     * Lets the CIABOC website (HRMS_PUBLIC_ORIGINS, such as https://www.ciaboc.gov.lk) read the list of open vacancies
+     * from its own pages. Only reading, and only the public vacancy list; nothing is allowed when no origin is configured.
+     */
+    static CorsConfigurationSource websiteCors(List<String> origins) {
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        List<String> allowed = origins.stream().map(String::trim).filter(o -> !o.isEmpty()).toList();
+        if (!allowed.isEmpty()) {
+            CorsConfiguration c = new CorsConfiguration();
+            c.setAllowedOrigins(allowed);
+            c.setAllowedMethods(List.of("GET"));
+            c.setAllowCredentials(false);
+            source.registerCorsConfiguration("/api/public/vacancies", c);
+            source.registerCorsConfiguration("/api/public/vacancies/*", c);
+        }
+        return source;
     }
 
     @Bean

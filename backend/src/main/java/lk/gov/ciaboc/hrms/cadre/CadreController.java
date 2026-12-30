@@ -128,19 +128,19 @@ public class CadreController {
     }
 
     @PostMapping("/requests/{id}/approve")
-    @PreAuthorize("hasAuthority('CADRE_APPROVE')")
+    @PreAuthorize("hasAuthority('ORG_VIEW')") // who may decide is the workflow's business
     public CadreService.RequestDto approve(@PathVariable Long id, @RequestBody Decision d) {
         return service.approve(id, d.remarks());
     }
 
     @PostMapping("/requests/{id}/return")
-    @PreAuthorize("hasAuthority('CADRE_APPROVE')")
+    @PreAuthorize("hasAuthority('ORG_VIEW')") // who may decide is the workflow's business
     public CadreService.RequestDto returnForCorrection(@PathVariable Long id, @RequestBody Decision d) {
         return service.refuse(id, RequestStatus.RETURNED, d.remarks());
     }
 
     @PostMapping("/requests/{id}/reject")
-    @PreAuthorize("hasAuthority('CADRE_APPROVE')")
+    @PreAuthorize("hasAuthority('ORG_VIEW')") // who may decide is the workflow's business
     public CadreService.RequestDto reject(@PathVariable Long id, @RequestBody Decision d) {
         return service.refuse(id, RequestStatus.REJECTED, d.remarks());
     }

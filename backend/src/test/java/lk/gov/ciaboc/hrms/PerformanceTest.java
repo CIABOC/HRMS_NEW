@@ -60,6 +60,7 @@ class PerformanceTest extends IntegrationTest {
         String emp = user(employee);
         String sup = user(null);
         String rev = user(null);
+        String outsider = user(null);
 
         hr();
         Long id = appraisals.create(new AppraisalService.CreateInput(p.getId(), employee, sup, rev, legalOfficerSet())).getId();
@@ -81,6 +82,19 @@ class PerformanceTest extends IntegrationTest {
         appraisals.saveSelf(id, new AppraisalService.SelfInput(lines.stream().map(l -> new AppraisalService.SelfLine(l.getId(), l.getTarget(), null)).toList(),
                 ratings.stream().map(r -> new AppraisalService.SelfRating(r.getId(), 90d)).toList(), "Done"));
         assertThat(appraisals.submitSelf(id).getStatus()).isEqualTo(Appraisal.Status.SUPERVISOR_REVIEW);
+
+        // A preview shows what figures being typed would give, with the same calculation, and stores nothing.
+        as(sup);
+        Scoring.Result preview = appraisals.preview(id, new AppraisalService.PreviewInput(true,
+                lines.stream().map(l -> new AppraisalService.PreviewLine(l.getId(), l.getTarget() * 0.9, false)).toList(),
+                ratings.stream().map(r -> new AppraisalService.PreviewRating(r.getId(), 80d)).toList()));
+        assertThat(preview.gepi()).isCloseTo(88, within(1e-9));
+        assertThat(jdbc.queryForObject("select count(*) from perf_line where appraisal_id = ? and actual is not null", Integer.class, id)).isZero();
+        refused(() -> appraisals.preview(id, new AppraisalService.PreviewInput(true,
+                List.of(new AppraisalService.PreviewLine(lines.getFirst().getId(), -1d, false)), List.of()))).hasMessageContaining("negative");
+        as(outsider);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> appraisals.preview(id, new AppraisalService.PreviewInput(false, List.of(), List.of())))
+                .isInstanceOf(lk.gov.ciaboc.hrms.common.OutOfScopeException.class);
 
         // The supervisor verifies at 90% of every target, rates 80, and proposes a demerit the employee answers.
         as(sup);

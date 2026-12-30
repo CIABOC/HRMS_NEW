@@ -25,6 +25,8 @@ public class AppUser {
     private String ssoSubject;
     /** The employee this account belongs to, if any. */
     private Long employeeId;
+    /** Official email, for alerts. */
+    private String email;
     private Instant createdAt = Instant.now();
 
     /** Read-only here: assignments are written through their own repository. */

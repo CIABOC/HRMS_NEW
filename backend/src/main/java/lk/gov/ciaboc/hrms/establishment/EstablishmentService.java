@@ -5,6 +5,7 @@ import java.util.*;
 import lk.gov.ciaboc.hrms.audit.AuditService;
 import lk.gov.ciaboc.hrms.cadre.CadreLedger;
 import lk.gov.ciaboc.hrms.common.*;
+import lk.gov.ciaboc.hrms.security.AccessScope;
 import lk.gov.ciaboc.hrms.security.CurrentUser;
 import lk.gov.ciaboc.hrms.security.Permission;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ public class EstablishmentService {
     private final CadreLedger ledger;
     private final AuditService audit;
     private final OfficialRecordLock lock;
+    private final AccessScope scope;
 
     public record Movement(Long employeeId, MovementType type, LocalDate effectiveFrom, LocalDate lastDay, String authority,
             String referenceNo, String remarks, String exceptionReason) {}
@@ -40,6 +42,7 @@ public class EstablishmentService {
         if (in.lastDay() != null && in.lastDay().isBefore(from)) throw new BusinessException("The last day cannot be before the start date.");
 
         PostVersion version = latest(post);
+        scope.require(Permission.ESTABLISHMENT_EDIT, version.getUnitId(), "Post " + post.getPostNo());
         if (version.getEffectiveFrom().isAfter(from)) {
             throw new BusinessException("Post " + post.getPostNo() + " was created or changed on " + show(version.getEffectiveFrom())
                     + ". The posting cannot start before that date.");
@@ -68,7 +71,7 @@ public class EstablishmentService {
             int approved = ledger.approved(line);
             boolean frozen = version.getStatus() == PostStatus.FROZEN;
             if (filled + 1 > approved || frozen) {
-                exception = requireException(in, frozen, filled, approved);
+                exception = requireException(in, frozen, filled, approved, version.getUnitId());
                 if (frozen) {
                     version.supersedeFrom(from, "Post " + post.getPostNo());
                     postVersions.save(PostVersion.of(postId, version.getUnitId(), version.getReportsToId(), PostStatus.ACTIVE, from,
@@ -104,10 +107,10 @@ public class EstablishmentService {
         return o;
     }
 
-    private String requireException(Movement in, boolean frozen, long filled, int approved) {
+    private String requireException(Movement in, boolean frozen, long filled, int approved, Long unitId) {
         String why = frozen ? "This post is frozen, because it is no longer in the approved cadre."
                 : "This would fill " + (filled + 1) + " posts where " + approved + " are approved.";
-        if (!CurrentUser.has(Permission.ESTABLISHMENT_EXCEPTION)) {
+        if (!scope.covers(Permission.ESTABLISHMENT_EXCEPTION, unitId)) {
             throw new BusinessException(why + " Only a user with the exception permission can record it.");
         }
         if (trim(in.exceptionReason()) == null) throw new BusinessException(why + " Enter the reason for the authorized exception.");
@@ -142,6 +145,8 @@ public class EstablishmentService {
     public PostOccupancy end(Long occupancyId, LocalDate lastDay, EndReason reason, String remarks) {
         lock.acquire();
         PostOccupancy o = occupancies.findById(occupancyId).orElseThrow(() -> new NotFoundException("Posting", occupancyId));
+        Post post = posts.findById(o.getPostId()).orElseThrow();
+        scope.require(Permission.ESTABLISHMENT_EDIT, latest(post).getUnitId(), "Post " + post.getPostNo());
         if (lastDay.isBefore(o.getEffectiveFrom())) {
             throw new BusinessException("The last day cannot be before the posting started on " + show(o.getEffectiveFrom()) + ".");
         }

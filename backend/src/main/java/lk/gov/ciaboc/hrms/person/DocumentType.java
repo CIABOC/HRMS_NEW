@@ -18,6 +18,8 @@ public class DocumentType {
     private String nameTa;
     private Long parentId;
     private boolean required;
+    /** Medical, disciplinary and similar documents: only holders of PERSON_RESTRICTED see their details and pages. */
+    private boolean restricted;
     private String help;
     private int sortOrder;
     private boolean active = true;

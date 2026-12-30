@@ -42,14 +42,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 // ---- buttons and fields -----------------------------------------------------------------------------------------
 
 const looks = {
-  primary: 'bg-navy-deep text-white shadow-sm hover:bg-navy',
-  plain: 'border border-[#b9c4d3] bg-white text-ink hover:bg-canvas',
+  // Gold with navy text, like the website's main buttons ("Report Corruption", "Learn more").
+  primary: 'bg-gold text-navy-night shadow-sm hover:bg-gold-bar',
+  plain: 'border border-line bg-white text-ink hover:border-[#aeb7c6] hover:bg-canvas',
   danger: 'border border-red-ink/40 bg-white text-red-ink hover:bg-red-tint',
   quiet: 'text-navy-deep hover:bg-navy-tint',
 };
 export function Button({ look = 'plain', className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof looks }) {
   return <button type="button" {...p}
-    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 ${looks[look]} ${className}`} />;
+    className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 ${looks[look]} ${className}`} />;
 }
 
 export function Field({ label, hint, children, className = '' }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode; className?: string }) {
@@ -165,7 +166,7 @@ export const FormDialog = ({ title, onClose, onSubmit, busy, action, wide, child
 
 const tones = {
   green: 'bg-green-tint text-green-ink', amber: 'bg-amber-tint text-amber-ink', red: 'bg-red-tint text-red-ink',
-  blue: 'bg-navy-tint text-navy-deep', gold: 'bg-gold-soft text-gold-ink', grey: 'bg-[#e9edf3] text-ink-2',
+  blue: 'bg-navy-tint text-navy-deep', gold: 'bg-gold-soft text-gold-ink', grey: 'bg-[#eceff4] text-ink-2',
 };
 export const Badge = ({ tone, children }: { tone: keyof typeof tones; children: ReactNode }) =>
   <span className={`inline-block rounded-full px-2 py-0.5 text-[12.5px] font-semibold whitespace-nowrap ${tones[tone]}`}>{children}</span>;
@@ -200,7 +201,7 @@ export const Empty = ({ children }: { children: ReactNode }) => <p className="p-
 export const Page = ({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) => (
   <div className="mx-auto max-w-[1400px] space-y-4 p-4 lg:p-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+      <div><h1 className="text-2xl font-bold tracking-tight">{title}</h1><span className="heading-bar" aria-hidden /></div>
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </div>
     {children}

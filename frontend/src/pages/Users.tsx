@@ -34,11 +34,11 @@ function UserForm({ user, roles, onClose }: { user?: UserRow; roles: RoleRow[]; 
   const { t } = useI18n();
   const employees = useQuery({ queryKey: ['employees'], queryFn: () => api.get<Employee[]>('/employees') });
   const [f, setF] = useState({ username: user?.username ?? '', displayName: user?.displayName ?? '', password: '', active: user?.active ?? true, roles: user?.roles ?? [],
-    employeeId: user?.employeeId ?? null as number | null });
+    employeeId: user?.employeeId ?? null as number | null, email: user?.email ?? '' });
   const save = useSave(async () => {
     const saved = user
-      ? await api.put<UserRow>('/users/' + user.id, { displayName: f.displayName, active: f.active, roles: f.roles, newPassword: f.password || null })
-      : await api.post<UserRow>('/users', { username: f.username, displayName: f.displayName, password: f.password, roles: f.roles });
+      ? await api.put<UserRow>('/users/' + user.id, { displayName: f.displayName, active: f.active, roles: f.roles, newPassword: f.password || null, email: f.email || null })
+      : await api.post<UserRow>('/users', { username: f.username, displayName: f.displayName, password: f.password, roles: f.roles, email: f.email || null });
     const id = user?.id ?? saved?.id;
     if (id && f.employeeId !== (user?.employeeId ?? null)) await api.put('/users/' + id + '/employee', { employeeId: f.employeeId });
   }, 'User saved.', onClose);
@@ -46,6 +46,8 @@ function UserForm({ user, roles, onClose }: { user?: UserRow; roles: RoleRow[]; 
     <FormDialog title={user ? `${t('Edit')}: ${user.username}` : 'New user'} onClose={onClose} onSubmit={() => save.mutate(undefined)} busy={save.isPending || f.roles.length === 0}>
       {!user && <TextField label={t('Username')} required maxLength={80} autoComplete="off" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />}
       <TextField label={t('Name')} required maxLength={160} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
+      <TextField label="Official email" type="email" maxLength={254} autoComplete="off" hint="Used for alerts, such as vacancy alerts. Leave empty if the user has none."
+        value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
       <TextField label={user ? 'Set a new password' : t('Password')} type="password" autoComplete="new-password" required={!user} minLength={10} hint={user ? 'Leave empty to keep the current one. Setting it also unlocks the account.' : 'At least 10 characters'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
       <SelectField label="Employee record" hint="Links the account to the employee, so they can agree goals, evaluate themselves and acknowledge their own appraisal."
         value={f.employeeId ?? ''} onChange={(e) => setF({ ...f, employeeId: e.target.value ? Number(e.target.value) : null })}>

@@ -29,7 +29,7 @@ export default function People() {
     && (!q || [p.personNo, p.nameWithInitials, p.fullName, p.nicNo, p.employeeNo].join(' ').toLowerCase().includes(q)));
   const count = (r: PersonRole) => list.data.filter((p) => p.roles.includes(r)).length;
   return (
-    <Page title={t('Personal files')} actions={can('PERSON_EDIT') && <Link to="/people/new" className="inline-flex items-center gap-1.5 rounded-lg bg-navy-deep px-3 py-1.5 font-semibold text-white shadow-sm hover:bg-navy"><Plus className="size-4" /> New personal file</Link>}>
+    <Page title={t('Personal files')} actions={can('PERSON_EDIT') && <Link to="/people/new" className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 bg-gold font-semibold text-navy-night shadow-sm hover:bg-gold-bar"><Plus className="size-4" /> New personal file</Link>}>
       <p className="text-ink-2">Everyone the Commission keeps records about has one person number for life, whether a candidate, an employee, a former employee or a dependant.</p>
       <div className="flex flex-wrap items-center gap-2">
         <input type="search" aria-label={t('Search')} placeholder="Person number, name, NIC or employee number" className="input !w-80" value={text} onChange={(e) => setText(e.target.value)} />

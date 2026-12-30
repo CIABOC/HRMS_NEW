@@ -75,19 +75,19 @@ public class ChangeSetController {
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAuthority('ORG_APPROVE')")
+    @PreAuthorize("hasAuthority('ORG_VIEW')") // who may decide is the workflow's business
     public ChangeSetDto approve(@PathVariable Long id, @RequestBody Decision d) {
         return service.approve(id, d.remarks());
     }
 
     @PostMapping("/{id}/return")
-    @PreAuthorize("hasAuthority('ORG_APPROVE')")
+    @PreAuthorize("hasAuthority('ORG_VIEW')") // who may decide is the workflow's business
     public ChangeSetDto returnForCorrection(@PathVariable Long id, @RequestBody Decision d) {
         return service.refuse(id, RequestStatus.RETURNED, d.remarks());
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAuthority('ORG_APPROVE')")
+    @PreAuthorize("hasAuthority('ORG_VIEW')") // who may decide is the workflow's business
     public ChangeSetDto reject(@PathVariable Long id, @RequestBody Decision d) {
         return service.refuse(id, RequestStatus.REJECTED, d.remarks());
     }

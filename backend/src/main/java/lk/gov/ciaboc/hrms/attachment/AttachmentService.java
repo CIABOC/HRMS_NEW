@@ -24,6 +24,11 @@ public class AttachmentService {
     private final AuditService audit;
 
     public Attachment store(Attachment.OwnerType type, Long ownerId, String ownerNo, String fileName, byte[] content) {
+        return storeAs(CurrentUser.name(), type, ownerId, ownerNo, fileName, content);
+    }
+
+    /** For files sent by someone who is not signed in, such as an applicant's CV. */
+    public Attachment storeAs(String uploadedBy, Attachment.OwnerType type, Long ownerId, String ownerNo, String fileName, byte[] content) {
         Attachment a = new Attachment();
         a.setOwnerType(type);
         a.setOwnerId(ownerId);
@@ -32,9 +37,9 @@ public class AttachmentService {
         a.setContent(content);
         a.setSizeBytes(content.length);
         a.setSha256(sha256(content));
-        a.setUploadedBy(CurrentUser.name());
+        a.setUploadedBy(uploadedBy);
         repository.save(a);
-        audit.record("DOCUMENT_UPLOAD", "Attachment", a.getId(), "Attached " + a.getFileName() + " to " + ownerNo);
+        audit.recordAs(uploadedBy, "DOCUMENT_UPLOAD", "Attachment", a.getId(), "Attached " + a.getFileName() + " to " + ownerNo, null, null);
         return a;
     }
 

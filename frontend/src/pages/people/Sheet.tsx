@@ -82,7 +82,7 @@ function Answer({ field: f, label, value, onChange, scanned, wide, bare }: {
           <div role="radiogroup" aria-labelledby={id + 'l'} className={`flex flex-wrap gap-1.5 rounded-lg ${mark ? 'p-1 ' + ring : ''}`}>
             {options.map((o) => (
               <button key={o} type="button" role="radio" aria-checked={value === o} onClick={() => onChange(value === o ? '' : o)}
-                className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${value === o ? 'border-navy-deep bg-navy-deep text-white' : 'border-[#c9cfdc] bg-white text-ink hover:border-gold-bar'}`}>
+                className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${value === o ? 'border-navy-deep bg-navy-deep text-white' : 'border-line bg-white text-ink hover:border-gold-bar'}`}>
                 {o}
               </button>
             ))}

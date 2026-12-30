@@ -53,8 +53,8 @@ export const query = (params: Record<string, string | number | null | undefined>
 export type Permission =
   | 'ORG_VIEW' | 'ORG_EDIT' | 'ORG_APPROVE' | 'MASTER_EDIT' | 'ESTABLISHMENT_EDIT' | 'ESTABLISHMENT_EXCEPTION'
   | 'CADRE_EDIT' | 'CADRE_APPROVE' | 'CADRE_EXCEPTION_APPROVE' | 'EXPORT' | 'AUDIT_VIEW' | 'USER_ADMIN'
-  | 'PERSON_VIEW' | 'PERSON_EDIT' | 'PERSON_FORM_ADMIN' | 'PERFORMANCE_CONFIGURE' | 'PERFORMANCE_MANAGE' | 'PERFORMANCE_DECIDE'
-  | 'WORKFLOW_ADMIN';
+  | 'PERSON_VIEW' | 'PERSON_EDIT' | 'PERSON_RESTRICTED' | 'PERSON_FORM_ADMIN' | 'PERFORMANCE_CONFIGURE' | 'PERFORMANCE_MANAGE' | 'PERFORMANCE_DECIDE'
+  | 'WORKFLOW_ADMIN' | 'RECRUITMENT_MANAGE' | 'RECRUITMENT_APPROVE' | 'VACANCY_CONFIGURE';
 
 /** scopes: for each permission, the units it is limited to; an empty list means the whole Commission. */
 export interface Me { username: string; displayName: string; permissions: Permission[]; scopes: Record<string, number[]> }
@@ -134,7 +134,7 @@ export interface PostDetail {
 export interface Employee { id: number; employeeNo: string; fullName: string; nameWithInitials: string; active: boolean; currentPostNo: string | null; personId: number | null }
 export interface UserRow {
   id: number; username: string; displayName: string; active: boolean; locked: boolean; lastLoginAt: string | null; roles: string[];
-  currentRoles: string[]; employeeId: number | null;
+  currentRoles: string[]; employeeId: number | null; email: string | null;
 }
 export interface RoleRow { code: string; name: string; permissions: Permission[] }
 export interface AuditRow {
@@ -162,6 +162,8 @@ export interface DocumentType {
   help: string | null; sortOrder: number; active: boolean;
   /** PDF: scanned images are turned into a PDF when uploaded. PDF_OR_IMAGE: images are kept as they are. */
   fileFormat: 'PDF' | 'PDF_OR_IMAGE';
+  /** Medical, disciplinary and similar documents: only users with PERSON_RESTRICTED see their details and pages. */
+  restricted: boolean;
 }
 
 /** The answers on a data sheet, keyed by field code. */
@@ -182,6 +184,11 @@ export interface VersionInfo { id: number; versionNo: number; source: FileSource
 export interface PersonDocument {
   id: number; documentTypeId: number; documentDate: string | null; referenceNo: string | null; remarks: string | null; createdBy: string; createdAt: string;
   files: Attachment[];
+  restricted: boolean;
+  /** A restricted document seen without the permission: its reference, remarks and pages are not sent. */
+  withheld: boolean;
+  /** Documents are never deleted; one filed by mistake is voided with a reason. */
+  voidedBy: string | null; voidedAt: string | null; voidReason: string | null;
 }
 
 // ---- performance --------------------------------------------------------------------------------------------------
@@ -268,4 +275,118 @@ export interface Career {
 export interface PerformanceReport {
   period: string; byStatus: Record<string, number>; byCategory: Record<string, number>; averageNepi: number | null;
   rows: { appraisalId: number; employeeNo: string; employeeName: string; status: AppraisalStatus; nepi: number | null; category: string | null; supervisor: string; reviewer: string }[];
+}
+
+// ---- approval workflow and notifications -------------------------------------------------------------------------
+
+export type TaskStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'FORWARDED' | 'CANCELLED';
+export type RoundStatus = 'ACTIVE' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'WITHDRAWN';
+export interface WorkflowTask {
+  id: number; stageNo: number; step: string; approver: string; assignedUser: string | null; status: TaskStatus; decidedBy: string | null;
+  actingFor: string | null; decidedAt: string | null; remarks: string | null; waitingFor: string[];
+}
+export interface WorkflowStage { stageNo: number; steps: string[]; state: 'DONE' | 'CURRENT' | 'UPCOMING' | 'SKIPPED' | 'NOT_REACHED' }
+export interface WorkflowRound {
+  id: number; versionNo: number; status: RoundStatus; currentStage: number | null; startedBy: string; startedAt: string; finishedAt: string | null;
+  stages: WorkflowStage[]; tasks: WorkflowTask[];
+}
+/** canAct: the signed-in user can decide now; actingFor: whose delegated authority they would use. */
+export interface WorkflowStatus { canAct: boolean; taskId: number | null; actingFor: string | null; canForward: boolean; note: string | null; rounds: WorkflowRound[] }
+export interface InboxItem {
+  taskId: number; instanceId: number; process: string; processName: string; link: string; subjectId: number; subjectRef: string; title: string;
+  stageNo: number; step: string; startedBy: string; startedAt: string; waitingSince: string; actingFor: string | null;
+}
+export interface ActiveItem {
+  instanceId: number; processName: string; link: string; subjectRef: string; title: string; startedBy: string; startedAt: string;
+  currentStage: number | null; waiting: WorkflowTask[];
+}
+export type ApproverType = 'PERMISSION' | 'ROLE' | 'DESIGNATION' | 'USER';
+export type UnitRule = 'ANY' | 'SUBJECT_UNIT';
+export interface WorkflowVersionInfo {
+  id: number; versionNo: number; status: 'DRAFT' | 'PUBLISHED'; effectiveFrom: string | null; note: string | null; createdBy: string; createdAt: string;
+  publishedBy: string | null; publishedAt: string | null; inForce: boolean;
+}
+export interface WorkflowProcessView {
+  code: string; name: string; category: string | null; attributes: { name: string; description: string }[]; versions: WorkflowVersionInfo[];
+}
+export interface WorkflowStepView {
+  id?: number; stageNo: number; name: string; approverType: ApproverType; approverValue: string; unitRule: UnitRule;
+  conditionAttr: string | null; conditionOp: string | null; conditionValue: string | null; description?: string;
+}
+export interface WorkflowVersionView { version: WorkflowVersionInfo; processCode: string; steps: WorkflowStepView[] }
+export interface Choice { value: string; label: string }
+export interface WorkflowOptions { permissions: Choice[]; roles: Choice[]; designations: Choice[]; users: Choice[]; processes: Choice[] }
+export interface Delegation {
+  id: number; delegator: string; delegate: string; processCode: string | null; validFrom: string; lastDay: string; reason: string;
+  createdBy: string; createdAt: string; revokedBy: string | null; revokedAt: string | null; inForce: boolean;
+}
+export interface NotificationItem { id: number; title: string; link: string | null; createdAt: string; read: boolean }
+export interface NotificationInbox { unread: number; items: NotificationItem[] }
+
+// ---- recruitment ------------------------------------------------------------------------------------------------
+
+export type AdvertStatus = 'DRAFT' | 'SUBMITTED' | 'RETURNED' | 'REJECTED' | 'APPROVED' | 'PUBLISHED' | 'CLOSED' | 'WITHDRAWN';
+export type ApplicationStatus = 'RECEIVED' | 'SHORTLISTED' | 'NOT_SHORTLISTED' | 'SELECTED' | 'NOT_SELECTED';
+
+export interface AdvertSummary {
+  id: number; advertNo: string; title: string; designationId: number; designation: string; posts: number; closingDate: string;
+  status: AdvertStatus; acceptingApplications: boolean; applications: number; newApplications: number; createdBy: string; createdAt: string;
+}
+export interface AdvertPost { id: number; postNo: string; unitId: number | null; unit: string | null; coverage: string }
+export interface Advert {
+  id: number; advertNo: string; title: string; designationId: number; designation: string; gradeId: number | null; grade: string | null;
+  posts: AdvertPost[]; description: string; requirements: string; selectionMethod: string | null; salaryScale: string | null; closingDate: string;
+  status: AdvertStatus; acceptingApplications: boolean; applications: number; createdBy: string; createdAt: string;
+  submittedBy: string | null; submittedAt: string | null; decidedBy: string | null; decidedAt: string | null; decisionRemarks: string | null;
+  publishedBy: string | null; publishedAt: string | null; closedBy: string | null; closedAt: string | null; closeReason: string | null;
+  version: number; issues: string[]; sorId: number | null; sorNo: string | null; sorTitle: string | null;
+  vacancies: { id: number; vacancyNo: string; postId: number; status: VacancyStatus }[];
+}
+export interface JobApplication {
+  id: number; applicationNo: string; advertId: number; fullName: string; nic: string; dateOfBirth: string; gender: string | null;
+  email: string; phone: string; address: string; qualifications: string; experience: string | null; submittedAt: string;
+  status: ApplicationStatus; statusNote: string | null; statusBy: string | null; statusAt: string | null;
+  cv: { id: number; fileName: string; sizeBytes: number }[]; version: number;
+}
+/** What the public careers page shows. */
+export interface PublicVacancy {
+  advertNo: string; title: string; designationEn: string; designationSi: string | null; designationTa: string | null; grade: string | null;
+  posts: number; description: string; requirements: string; selectionMethod: string | null; salaryScale: string | null; closingDate: string; publishedAt: string;
+}
+export interface ApplicationReceipt { applicationNo: string; advertNo: string; title: string }
+
+// ---- vacancies and schemes of recruitment ----------------------------------------------------------------------------
+
+export type VacancyStatus = 'FORECAST' | 'OPEN' | 'ADVERTISED' | 'FILLED' | 'FROZEN' | 'CANCELLED';
+export type VacancyCause = 'RETIREMENT' | 'RESIGNATION' | 'END_OF_CONTRACT' | 'END_OF_SECONDMENT' | 'END_OF_SERVICE_PERIOD' | 'TERMINATION'
+  | 'DEATH' | 'TRANSFER' | 'PROMOTION' | 'CADRE_INCREASE' | 'NEW_POST' | 'OTHER';
+export interface Vacancy {
+  id: number; vacancyNo: string; postId: number; postNo: string; unitId: number | null; unit: string | null; designationId: number | null;
+  designation: string | null; gradeId: number | null; grade: string | null; cause: VacancyCause; leavingEmployeeId: number | null;
+  leavingEmployee: string | null; expectedDate: string; daysToGo: number; projected: boolean; status: VacancyStatus; sorId: number | null;
+  sorNo: string | null; sorTitle: string | null; advertId: number | null; advertNo: string | null; advertStatus: AdvertStatus | null;
+  applications: number; filledOn: string | null; filledBy: string | null; closedReason: string | null; createdAt: string; updatedAt: string;
+  alerts: number; lastAlertAt: string | null;
+}
+export type DeliveryStatus = 'PENDING' | 'SENT' | 'FAILED' | 'NO_ADDRESS' | 'NOT_CONFIGURED' | 'CANCELLED';
+export interface AlertDelivery {
+  id: number; username: string; channel: 'IN_APP' | 'EMAIL'; address: string | null; status: DeliveryStatus; attempts: number;
+  lastError: string | null; sentAt: string | null; readAt: string | null;
+}
+export interface VacancyAlert { id: number; leadDays: number; expectedDate: string; title: string; raisedAt: string; deliveries: AlertDelivery[] }
+export interface VacancyDetail { vacancy: Vacancy; alerts: VacancyAlert[] }
+export interface VacancySettings {
+  leadDays: number[]; retirementAge: number; horizonDays: number; emailEnabled: boolean; mailServerReady: boolean;
+  recipients: { id: number; kind: 'ROLE' | 'USER'; value: string; label: string;
+    users: { username: string; displayName: string; hasEmail: boolean; canOpenVacancies: boolean }[] }[];
+  updatedBy: string; updatedAt: string; roleChoices: Choice[]; userChoices: Choice[];
+}
+export interface SyncResult { created: number; changed: number; filled: number; cancelled: number; alerts: number }
+export type SchemeStatus = 'DRAFT' | 'SUBMITTED' | 'RETURNED' | 'REJECTED' | 'APPROVED' | 'SUPERSEDED' | 'WITHDRAWN';
+export interface Scheme {
+  id: number; sorNo: string; title: string; designationId: number; designation: string; gradeId: number | null; grade: string | null;
+  referenceNo: string; approvingBody: string; effectiveFrom: string; summary: string; status: SchemeStatus; createdBy: string; createdAt: string;
+  submittedBy: string | null; submittedAt: string | null; decidedBy: string | null; decidedAt: string | null; decisionRemarks: string | null;
+  supersededByNo: string | null; supersededAt: string | null;
+  documents: { id: number; fileName: string; sizeBytes: number; uploadedBy: string; uploadedAt: string }[]; version: number; issues: string[];
 }

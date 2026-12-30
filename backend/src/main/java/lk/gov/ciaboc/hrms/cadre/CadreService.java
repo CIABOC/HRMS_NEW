@@ -14,8 +14,11 @@ import lk.gov.ciaboc.hrms.masterdata.*;
 import lk.gov.ciaboc.hrms.organization.StructureNames;
 import lk.gov.ciaboc.hrms.organization.StructureRecords;
 import lk.gov.ciaboc.hrms.organization.StructureState;
+import lk.gov.ciaboc.hrms.security.AccessScope;
 import lk.gov.ciaboc.hrms.security.CurrentUser;
 import lk.gov.ciaboc.hrms.security.Permission;
+import lk.gov.ciaboc.hrms.workflow.WorkflowInstance;
+import lk.gov.ciaboc.hrms.workflow.WorkflowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -43,6 +46,11 @@ public class CadreService {
     private final OfficialRecordLock lock;
     private final RequestNumbers numbers;
     private final Clock clock;
+    private final AccessScope scope;
+    private final WorkflowService workflow;
+
+    /** The approval process of cadre change requests in the workflow engine. */
+    public static final String PROCESS = "CADRE_REQUEST";
 
     public record Input(Long designationId, Long gradeId, Long unitId, int newCount, LocalDate effectiveDate, String approvingAuthority,
             String referenceNo, String reason, PostStatus reductionAction, String exceptionReason) {}
@@ -110,6 +118,7 @@ public class CadreService {
     }
 
     private void fill(CadreChangeRequest r, Input in) {
+        scope.require(Permission.CADRE_EDIT, in.unitId(), "The unit of this cadre line");
         if (in.reductionAction() == PostStatus.ACTIVE) throw new BusinessException("Choose whether surplus posts are frozen or abolished.");
         r.setDesignationId(in.designationId());
         r.setGradeId(in.gradeId());
@@ -225,7 +234,15 @@ public class CadreService {
         r.setDecidedBy(null);
         r.setDecidedAt(null);
         r.setDecisionRemarks(null);
+        long filled = ledger.filledFrom(r.line(), r.getEffectiveDate());
+        Map<String, Object> facts = new LinkedHashMap<>();
+        facts.put("oldCount", r.getOldCount());
+        facts.put("newCount", r.getNewCount());
+        facts.put("change", r.getNewCount() - r.getOldCount());
+        facts.put("exception", r.getNewCount() < filled);
         audit.record("SUBMIT", ENTITY, id, "Submitted " + summary(r), r.getReason(), null);
+        workflow.start(new WorkflowService.Start(PROCESS, id, r.getRequestNo(), structureNames.load().line(r.getDesignationId(), r.getGradeId(), r.getUnitId())
+                + ": " + r.getOldCount() + " to " + r.getNewCount(), r.getUnitId(), facts, r.getCreatedBy()));
         return get(id);
     }
 
@@ -234,8 +251,10 @@ public class CadreService {
         lock.acquire();
         CadreChangeRequest r = decidable(id);
         requireValid(r);
+        // Earlier stages only record their approval; the change is made when the last stage approves.
+        if (!workflow.approve(PROCESS, id, remarks)) return get(id);
         boolean exception = r.getNewCount() < ledger.filledFrom(r.line(), r.getEffectiveDate());
-        if (exception && !CurrentUser.has(Permission.CADRE_EXCEPTION_APPROVE)) {
+        if (exception && !scope.covers(Permission.CADRE_EXCEPTION_APPROVE, r.getUnitId())) {
             throw new BusinessException("This reduction goes below the filled posts. You do not have permission to approve such an exception.");
         }
         List<String> changes = adjustPosts(r);
@@ -300,6 +319,7 @@ public class CadreService {
     public RequestDto refuse(Long id, RequestStatus outcome, String remarks) {
         CadreChangeRequest r = decidable(id);
         if (trim(remarks) == null) throw new BusinessException("Enter remarks that explain the decision.");
+        workflow.refuse(PROCESS, id, outcome == RequestStatus.RETURNED ? WorkflowInstance.Status.RETURNED : WorkflowInstance.Status.REJECTED, remarks);
         decide(r, outcome, remarks);
         audit.record(outcome == RequestStatus.RETURNED ? "RETURN" : "REJECT", ENTITY, id,
                 (outcome == RequestStatus.RETURNED ? "Returned " : "Rejected ") + summary(r), remarks.trim(), null);
@@ -314,6 +334,7 @@ public class CadreService {
 
     private CadreChangeRequest editable(Long id) {
         CadreChangeRequest r = find(id);
+        scope.require(Permission.CADRE_EDIT, r.getUnitId(), r.getRequestNo());
         if (!r.getStatus().editable()) {
             throw new BusinessException(r.getRequestNo() + " can no longer be edited, because it is " + r.getStatus().name().toLowerCase() + ".");
         }

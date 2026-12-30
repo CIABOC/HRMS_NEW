@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, query, type Baseline, type CadreRequest } from '../api';
-import { Decide } from '../components/Decide';
+import { Decide, WorkflowTrail } from '../components/Decide';
 import { useI18n } from '../i18n';
 import { showDate, showTime, today, useCan, useRefs, useSave, useSnapshot } from '../lib';
 import { AreaField, Button, Documents, Empty, Facts, FormDialog, Issues, Loading, Page, SelectField, StatusBadge, TextField } from '../ui';
@@ -38,7 +38,7 @@ function Saved({ r }: { r: CadreRequest }) {
         <Button onClick={() => setEditing(true)}>{t('Edit')}</Button>
         <Button look="primary" disabled={submit.isPending || r.issues.length > 0 || r.attachments.length === 0} onClick={() => submit.mutate(undefined)}>{t('Submit for approval')}</Button>
       </>}
-      {r.status === 'SUBMITTED' && <Decide base={path} request={r} permission="CADRE_APPROVE" blocked={r.issues.length > 0 || (below && !can('CADRE_EXCEPTION_APPROVE'))} />}
+      {r.status === 'SUBMITTED' && <Decide base={path} process="CADRE_REQUEST" subjectId={r.id} blocked={r.issues.length > 0} />}
     </>}>
       <Issues list={r.issues} />
       {editable && r.attachments.length === 0 && <p className="rounded-lg bg-navy-tint px-4 py-2.5 text-navy-deep">Attach the circular or Commission decision, then submit the request.</p>}
@@ -59,6 +59,7 @@ function Saved({ r }: { r: CadreRequest }) {
           <Facts rows={[['Prepared', `${r.createdBy}, ${showTime(r.createdAt)}`], [t('Submitted'), r.submittedAt && `${r.submittedBy}, ${showTime(r.submittedAt)}`], ['Decided', r.decidedAt && `${r.decidedBy}, ${showTime(r.decidedAt)}`]]} />
         </section>
       </div>
+      {r.status !== 'DRAFT' && <WorkflowTrail process="CADRE_REQUEST" subjectId={r.id} />}
       {discarding && <FormDialog title={`${t('Discard')} ${r.requestNo}?`} onClose={() => setDiscarding(false)} onSubmit={() => discard.mutate(undefined)} action={t('Discard')}><p>The approved cadre stays at {r.oldCount}.</p></FormDialog>}
     </Page>
   );

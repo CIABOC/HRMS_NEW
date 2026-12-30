@@ -109,9 +109,12 @@ public class PersonController {
         return attachments.download(service.page(id, documentId, fileId));
     }
 
-    @DeleteMapping("/{id}/documents/{documentId}")
+    public record VoidInput(@Size(max = 1000) String reason) {}
+
+    /** Documents are never deleted: one filed by mistake is voided with a reason and stays on record. */
+    @PostMapping("/{id}/documents/{documentId}/void")
     @PreAuthorize("hasAuthority('PERSON_EDIT')")
-    public void remove(@PathVariable Long id, @PathVariable Long documentId) {
-        service.remove(id, documentId);
+    public void voidDocument(@PathVariable Long id, @PathVariable Long documentId, @Valid @RequestBody VoidInput in) {
+        service.voidDocument(id, documentId, in.reason());
     }
 }

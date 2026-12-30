@@ -601,10 +601,46 @@ public class AppraisalService {
 
     /** verified: the supervisor's figures and approved demerits; otherwise the employee's own figures. */
     public Scoring.Result calculate(Appraisal a, boolean verified) {
-        List<Scoring.LineInput> lines = a.getLines().stream().map(l -> new Scoring.LineInput(l.getId(), l.getTitle(), l.getDirection(), l.getTarget(),
-                l.getWeight(), l.getCap(), verified ? l.getActual() : l.getSelfActual(), verified && l.getExcludedReason() != null)).toList();
+        return calculate(a, verified, Map.of(), Map.of());
+    }
+
+    public record PreviewLine(Long id, Double actual, boolean excluded) {}
+
+    public record PreviewRating(Long id, Double score) {}
+
+    /** verified: preview the supervisor's figures; otherwise the employee's own. */
+    public record PreviewInput(boolean verified, List<PreviewLine> lines, List<PreviewRating> ratings) {}
+
+    /**
+     * The result the figures being typed would give, before they are saved: the same calculation as the saved result, so
+     * the screen never shows a number the system would not produce. Nothing is stored.
+     */
+    @Transactional(readOnly = true)
+    public Scoring.Result preview(Long id, PreviewInput in) {
+        Appraisal a = visible(id);
+        Map<Long, PreviewLine> lines = new java.util.HashMap<>();
+        for (PreviewLine l : in.lines() == null ? List.<PreviewLine>of() : in.lines()) {
+            if (l.id() == null) continue;
+            if (l.actual() != null && l.actual() < 0) throw new BusinessException("An achievement cannot be negative.");
+            lines.put(l.id(), l);
+        }
+        Map<Long, Double> ratings = new java.util.HashMap<>();
+        for (PreviewRating r : in.ratings() == null ? List.<PreviewRating>of() : in.ratings()) {
+            if (r.id() == null) continue;
+            ratings.put(r.id(), score(r.score()));
+        }
+        return calculate(a, in.verified(), lines, ratings);
+    }
+
+    private Scoring.Result calculate(Appraisal a, boolean verified, Map<Long, PreviewLine> draftLines, Map<Long, Double> draftRatings) {
+        List<Scoring.LineInput> lines = a.getLines().stream().map(l -> {
+            PreviewLine d = draftLines.get(l.getId());
+            Double actual = d != null ? d.actual() : verified ? l.getActual() : l.getSelfActual();
+            boolean excluded = verified && (d != null ? d.excluded() : l.getExcludedReason() != null);
+            return new Scoring.LineInput(l.getId(), l.getTitle(), l.getDirection(), l.getTarget(), l.getWeight(), l.getCap(), actual, excluded);
+        }).toList();
         List<Scoring.RatingInput> ratings = a.getRatings().stream().map(r -> new Scoring.RatingInput(r.getId(), r.getName(), r.getComponent().name(),
-                r.getWeight(), verified ? r.getScore() : r.getSelfScore())).toList();
+                r.getWeight(), draftRatings.containsKey(r.getId()) ? draftRatings.get(r.getId()) : verified ? r.getScore() : r.getSelfScore())).toList();
         double demerits = verified ? a.getDemerits().stream().filter(d -> d.getStatus() == Demerit.Status.APPROVED).mapToDouble(Demerit::getPoints).sum() : 0;
         return Scoring.calculate(policy(a), lines, ratings, demerits);
     }

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { ArrowLeftRight, ClipboardCheck, TrendingUp, UserCheck, UserX } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, query, type CadreRow } from '../api';
 import { useWaiting } from '../App';
@@ -26,9 +27,13 @@ export default function Overview() {
 
   return (
     <Page title={t('Overview')} actions={<span className="text-ink-2">{t('As of')} {showDate(today())}</span>}>
-      <dl className="card grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-        {([[t('Approved'), sum('approved')], [t('Filled'), sum('filled')], [t('Vacant'), sum('vacant')], [t('Acting') + ' / ' + t('Temporary'), sum('acting') + sum('temporary')], [t('Excess'), sum('excess')]] as const).map(([k, v]) => (
-          <div key={k} className="p-4"><dt className="text-ink-2">{k}</dt><dd className="text-3xl font-bold tracking-tight">{v}</dd></div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {([[t('Approved'), sum('approved'), ClipboardCheck], [t('Filled'), sum('filled'), UserCheck], [t('Vacant'), sum('vacant'), UserX],
+          [t('Acting') + ' / ' + t('Temporary'), sum('acting') + sum('temporary'), ArrowLeftRight], [t('Excess'), sum('excess'), TrendingUp]] as const).map(([k, v, Icon]) => (
+          <div key={k} className="card flex items-center gap-3.5 p-4">
+            <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-gold-tint text-gold ring-1 ring-gold-soft"><Icon className="size-5.5" aria-hidden /></span>
+            <div className="flex min-w-0 flex-col-reverse"><dt className="mt-1 truncate text-[13px] text-ink-2">{k}</dt><dd className="text-[28px] leading-none font-bold tracking-tight text-navy-night">{v}</dd></div>
+          </div>
         ))}
       </dl>
 

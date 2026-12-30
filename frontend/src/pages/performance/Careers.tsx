@@ -54,8 +54,8 @@ function Increments({ periodId }: { periodId: number }) {
       {list.data.length === 0 ? <Empty>No final appraisals in this period yet.</Empty> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[1000px]">
-            <thead><tr><th className="th">Employee</th><th className="th num">NEPI</th><th className="th">P</th><th className="th">E</th><th className="th">R</th>
-              <th className="th num">Current basic</th><th className="th num">Increment</th><th className="th">Decision (A)</th><th className="th num">New basic</th><th className="th" /></tr></thead>
+            <thead><tr><th className="th">Employee</th><th className="th num">NEPI</th><th className="th" title="Performance: NEPI at or above the threshold">P performance</th><th className="th" title="Efficiency bar passed or not applicable">E efficiency bar</th><th className="th" title="Other service requirements">R service</th>
+              <th className="th num">Current basic</th><th className="th num">Increment</th><th className="th" title="Approval of the competent authority">A authority’s decision</th><th className="th num">New basic</th><th className="th" /></tr></thead>
             <tbody>{list.data.map((r) => (
               <tr key={r.appraisalId} className="align-top hover:bg-canvas">
                 <td className="td"><Link className="link font-semibold" to={`/performance/${r.appraisalId}`}>{r.employeeNo} {r.employeeName}</Link><p className="text-[12.5px] text-ink-2">{r.category}: {r.recommendation}</p></td>
@@ -209,7 +209,7 @@ function Report({ periodId }: { periodId: number }) {
           <div key={c} className="grid grid-cols-[130px_1fr_30px] items-center gap-2"><span>{c}</span><span className="h-2.5 rounded bg-navy-deep" style={{ width: `${(n / max) * 100}%` }} /><span className="text-right tabular-nums">{n}</span></div>
         ))}</div>
       </div>
-      <div className="flex justify-end">{can('EXPORT') && <a className="inline-flex items-center gap-1.5 rounded-lg border border-[#b9c4d3] bg-white px-3 py-1.5 font-semibold hover:bg-canvas" href={`/api/performance/periods/${periodId}/report.csv`}><Download className="size-4" /> Export CSV</a>}</div>
+      <div className="flex justify-end">{can('EXPORT') && <a className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 font-semibold hover:bg-canvas" href={`/api/performance/periods/${periodId}/report.csv`}><Download className="size-4" /> Export CSV</a>}</div>
       <div className="card overflow-x-auto"><table className="w-full">
         <thead><tr><th className="th">Employee</th><th className="th">Status</th><th className="th num">NEPI</th><th className="th">Category</th><th className="th">Supervisor</th><th className="th">Reviewing officer</th></tr></thead>
         <tbody>{r.data.rows.map((x) => <tr key={x.appraisalId} className="hover:bg-canvas"><td className="td"><Link className="link" to={`/performance/${x.appraisalId}`}>{x.employeeNo} {x.employeeName}</Link></td>

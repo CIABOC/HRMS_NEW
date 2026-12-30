@@ -38,6 +38,9 @@ public class UserService {
     private final RoleAssignmentRepository assignments;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final java.time.Clock clock;
+    /** When set, an official email must be at this domain, for example ciaboc.gov.lk. */
+    @Value("${hrms.mail.allowed-domain:}")
+    private String emailDomain;
 
     @Value("${hrms.security.max-failed-logins}")
     private int maxFailedLogins;
@@ -102,6 +105,13 @@ public class UserService {
     }
 
     @Transactional
+    public AppUser create(String username, String displayName, String password, Set<String> roleCodes, String email) {
+        AppUser u = create(username, displayName, password, roleCodes);
+        u.setEmail(checkEmail(email, u.getId()));
+        return u;
+    }
+
+    @Transactional
     public AppUser create(String username, String displayName, String password, Set<String> roleCodes) {
         checkPassword(password);
         if (users.findByUsernameIgnoreCase(username.trim()).isPresent()) {
@@ -123,8 +133,14 @@ public class UserService {
      * today, unticked ones end today. Assignments limited to a unit or dated otherwise are managed one by one.
      */
     @Transactional
-    public AppUser update(Long id, String displayName, boolean active, Set<String> roleCodes, String newPassword) {
+    public AppUser update(Long id, String displayName, boolean active, Set<String> roleCodes, String newPassword, String email) {
         AppUser u = find(id);
+        String newEmail = checkEmail(email, id);
+        if (!Objects.equals(newEmail, u.getEmail())) {
+            audit.record("UPDATE", "User", id, "Changed the official email of " + u.getUsername(), null,
+                    Map.of("emailBefore", String.valueOf(u.getEmail()), "email", String.valueOf(newEmail)));
+            u.setEmail(newEmail);
+        }
         boolean self = u.getUsername().equalsIgnoreCase(CurrentUser.name());
         if (self && (!active || !roleCodes.contains("SYSTEM_ADMIN"))) {
             throw new BusinessException("You cannot deactivate yourself or remove your own administrator role.");
@@ -154,6 +170,19 @@ public class UserService {
         }
         audit.record("PERMISSION_CHANGE", "User", id, "Updated user " + u.getUsername(), null, details);
         return u;
+    }
+
+    /** An official email for alerts: blank means none. */
+    private String checkEmail(String email, Long userId) {
+        if (email == null || email.isBlank()) return null;
+        String e = email.trim().toLowerCase(Locale.ROOT);
+        if (e.length() > 254 || !e.matches("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$")) throw new BusinessException("Enter a valid email address.");
+        if (emailDomain != null && !emailDomain.isBlank() && !e.endsWith("@" + emailDomain.trim().toLowerCase(Locale.ROOT))) {
+            throw new BusinessException("Use the official address at " + emailDomain.trim() + ".");
+        }
+        boolean taken = users.findAll().stream().anyMatch(u -> !u.getId().equals(userId) && e.equalsIgnoreCase(u.getEmail()));
+        if (taken) throw new BusinessException("Another user already has this email address.");
+        return e;
     }
 
     /** Roles held for the whole Commission today or from a later date. */

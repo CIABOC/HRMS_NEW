@@ -34,6 +34,9 @@ class SecurityTest extends IntegrationTest {
         mvc.perform(get("/api/openapi")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden()); // no CSRF token
 
+        // A request that really is waiting: whether the reader may decide it is the workflow's answer, not the status's.
+        Long waiting = submitCadre(input("IT", 1, SEP, lk.gov.ciaboc.hrms.establishment.PostStatus.FROZEN, null));
+        SecurityContextHolder.clearContext();
         users.create("reader", "Reader", "reader-pass-1", Set.of("VIEWER"));
         MockHttpSession reader = signIn("reader", "reader-pass-1");
         mvc.perform(get("/api/org/snapshot").session(reader)).andExpect(status().isOk())
@@ -43,12 +46,12 @@ class SecurityTest extends IntegrationTest {
         mvc.perform(get("/api/users").session(reader)).andExpect(status().isForbidden());
         mvc.perform(post("/api/org/change-sets").session(reader).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/cadre/requests/1/approve").session(reader).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post("/api/cadre/requests/" + waiting + "/approve").session(reader).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
 
         // Deactivating the account ends the open session.
         Long id = jdbc.queryForObject("select id from app_user where username = 'reader'", Long.class);
-        users.update(id, "Reader", false, Set.of("VIEWER"), null);
+        users.update(id, "Reader", false, Set.of("VIEWER"), null, null);
         mvc.perform(get("/api/org/snapshot").session(reader)).andExpect(status().isUnauthorized());
     }
 

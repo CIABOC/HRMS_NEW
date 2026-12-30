@@ -153,6 +153,12 @@ public class AppraisalController {
         return view(service.saveSelf(id, in));
     }
 
+    /** What the figures being typed would give. Nothing is saved. */
+    @PostMapping("/appraisals/{id}/preview")
+    public Scoring.Result preview(@PathVariable Long id, @RequestBody AppraisalService.PreviewInput in) {
+        return service.preview(id, in);
+    }
+
     @PostMapping("/appraisals/{id}/submit-self")
     @Transactional
     public View submitSelf(@PathVariable Long id) {

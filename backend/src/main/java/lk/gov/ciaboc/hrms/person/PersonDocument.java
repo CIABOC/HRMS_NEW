@@ -21,4 +21,12 @@ public class PersonDocument {
     private String remarks;
     private String createdBy;
     private Instant createdAt = Instant.now();
+    /** A document filed by mistake is voided, never deleted: it and its pages stay on record. */
+    private String voidedBy;
+    private Instant voidedAt;
+    private String voidReason;
+
+    public boolean isVoided() {
+        return voidedAt != null;
+    }
 }

@@ -17,6 +17,7 @@ import lk.gov.ciaboc.hrms.establishment.Employee;
 import lk.gov.ciaboc.hrms.establishment.EmployeeRepository;
 import lk.gov.ciaboc.hrms.person.PdsField.Core;
 import lk.gov.ciaboc.hrms.security.CurrentUser;
+import lk.gov.ciaboc.hrms.security.Permission;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,7 @@ public class PersonService {
     private final AttachmentService attachments;
     private final AttachmentRepository attachmentRecords;
     private final AuditService audit;
+    private final PersonAccess access;
 
     // ---- views ------------------------------------------------------------------------------------------------------
 
@@ -69,13 +71,16 @@ public class PersonService {
         Set<Long> dependants = relations.findAll().stream().map(PersonRelation::getRelatedPersonId).collect(Collectors.toSet());
         Map<Long, Integer> latest = new HashMap<>();
         versions.latestNumbers().forEach(r -> latest.put((Long) r[0], (Integer) r[1]));
+        Set<Long> visible = access.persons(Permission.PERSON_VIEW);
         return persons.findAll(Sort.by("personNo")).stream()
+                .filter(p -> visible == null || visible.contains(p.getId()))
                 .map(p -> summary(p, byPerson.get(p.getId()), candidateOf.get(p.getId()), dependants.contains(p.getId()), latest.getOrDefault(p.getId(), 0)))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public Detail get(Long id) {
+        access.require(Permission.PERSON_VIEW, id);
         Person p = person(id);
         Candidate c = candidates.findByPersonId(id).orElse(null);
         List<PersonRelation> mine = relations.findByPersonId(id);
@@ -93,12 +98,14 @@ public class PersonService {
 
     @Transactional(readOnly = true)
     public List<PersonFileVersionRepository.Info> history(Long id) {
+        access.require(Permission.PERSON_VIEW, id);
         person(id);
         return versions.findByPersonIdOrderByVersionNoDesc(id);
     }
 
     @Transactional(readOnly = true)
     public VersionDto version(Long id, int versionNo) {
+        access.require(Permission.PERSON_VIEW, id);
         return dto(versions.findByPersonIdAndVersionNo(id, versionNo).orElseThrow(() -> new NotFoundException("Data sheet version", (long) versionNo)));
     }
 
@@ -109,6 +116,7 @@ public class PersonService {
     /** Opens a personal file for a new candidate or employee, with the first version of their data sheet. */
     @Transactional
     public Long open(Opening in) {
+        access.requireEverywhere(Permission.PERSON_EDIT, "open a personal file for someone who is not yet posted to a unit");
         if (in.kind() == null) throw new BusinessException("Choose whether this is a candidate or an employee.");
         String employeeNo = in.employeeNo() == null ? "" : in.employeeNo().trim().toUpperCase();
         if (in.kind() == Kind.EMPLOYEE) {
@@ -133,6 +141,7 @@ public class PersonService {
     /** Saves the data sheet as a new version. baseVersion is the version the user started from. */
     @Transactional
     public int save(Long id, FileData data, PersonFileVersion.Source source, String note, int baseVersion) {
+        access.require(Permission.PERSON_EDIT, id);
         return saveFile(person(id), data, source, note, baseVersion, false);
     }
 
@@ -407,6 +416,8 @@ public class PersonService {
     /** Appoints a candidate: the same person, now with an employee number. */
     @Transactional
     public void appoint(Long id, String employeeNo) {
+        access.requireEverywhere(Permission.PERSON_EDIT, "appoint a candidate");
+        access.requireEverywhere(Permission.ESTABLISHMENT_EDIT, "appoint a candidate");
         Person p = person(id);
         String no = employeeNo == null ? "" : employeeNo.trim().toUpperCase();
         if (no.isEmpty()) throw new BusinessException("Enter the employee number.");
@@ -422,6 +433,7 @@ public class PersonService {
 
     @Transactional
     public void updateCandidate(Long id, Candidate.Status status, String appliedFor) {
+        access.requireEverywhere(Permission.PERSON_EDIT, "change a candidate's details");
         Candidate c = candidates.findByPersonId(id).orElseThrow(() -> new BusinessException("This person is not a candidate."));
         if (c.getStatus() == Candidate.Status.APPOINTED) throw new BusinessException("This candidate has been appointed already.");
         if (status == Candidate.Status.APPOINTED) throw new BusinessException("Appoint a candidate with an employee number.");
@@ -442,25 +454,41 @@ public class PersonService {
 
     // ---- documents ---------------------------------------------------------------------------------------------------------
 
+    /**
+     * A document in a personal file. For a restricted document seen by someone without PERSON_RESTRICTED, only its kind
+     * and date are given: its reference, remarks and pages are withheld.
+     */
     public record DocumentDto(Long id, Long documentTypeId, LocalDate documentDate, String referenceNo, String remarks, String createdBy,
-            Instant createdAt, List<AttachmentRepository.Info> files) {}
+            Instant createdAt, List<AttachmentRepository.Info> files, boolean restricted, boolean withheld, String voidedBy, Instant voidedAt,
+            String voidReason) {}
 
     @Transactional(readOnly = true)
     public List<DocumentDto> documents(Long id) {
+        access.require(Permission.PERSON_VIEW, id);
         person(id);
-        return documents.findByPersonIdOrderById(id).stream().map(d -> new DocumentDto(d.getId(), d.getDocumentTypeId(), d.getDocumentDate(),
-                d.getReferenceNo(), d.getRemarks(), d.getCreatedBy(), d.getCreatedAt(),
-                attachmentRecords.findByOwnerTypeAndOwnerIdOrderById(Attachment.OwnerType.PERSON_DOCUMENT, d.getId()))).toList();
+        boolean seesRestricted = access.covers(Permission.PERSON_RESTRICTED, id);
+        Set<Long> restrictedTypes = documentTypes.findAll().stream().filter(DocumentType::isRestricted).map(DocumentType::getId)
+                .collect(Collectors.toSet());
+        return documents.findByPersonIdOrderById(id).stream().map(d -> {
+            boolean restricted = restrictedTypes.contains(d.getDocumentTypeId());
+            boolean withheld = restricted && !seesRestricted;
+            return new DocumentDto(d.getId(), d.getDocumentTypeId(), d.getDocumentDate(), withheld ? null : d.getReferenceNo(),
+                    withheld ? null : d.getRemarks(), d.getCreatedBy(), d.getCreatedAt(),
+                    withheld ? List.of() : attachmentRecords.findByOwnerTypeAndOwnerIdOrderById(Attachment.OwnerType.PERSON_DOCUMENT, d.getId()),
+                    restricted, withheld, d.getVoidedBy(), d.getVoidedAt(), withheld ? null : d.getVoidReason());
+        }).toList();
     }
 
     public record DocumentInput(Long documentTypeId, LocalDate documentDate, String referenceNo, String remarks) {}
 
     @Transactional
     public Long file(Long id, DocumentInput in, String fileName, byte[] content) {
+        access.require(Permission.PERSON_EDIT, id);
         Person p = person(id);
         DocumentType type = documentTypes.findById(in.documentTypeId() == null ? -1 : in.documentTypeId())
                 .orElseThrow(() -> new BusinessException("Choose the kind of document."));
         if (!type.isActive()) throw new BusinessException(type.getNameEn() + " is no longer in use.");
+        requireRestricted(type, id);
         PersonDocument d = new PersonDocument();
         d.setPersonId(id);
         d.setDocumentTypeId(type.getId());
@@ -476,10 +504,19 @@ public class PersonService {
 
     @Transactional
     public void addPage(Long id, Long documentId, String fileName, byte[] content) {
+        access.require(Permission.PERSON_EDIT, id);
         PersonDocument d = document(id, documentId);
+        if (d.isVoided()) throw new BusinessException("This document has been voided, so no pages can be added to it.");
         DocumentType type = documentTypes.findById(d.getDocumentTypeId()).orElseThrow();
+        requireRestricted(type, id);
         Upload u = format(type, fileName, content);
         attachments.store(Attachment.OwnerType.PERSON_DOCUMENT, d.getId(), person(id).getPersonNo(), u.name(), u.content());
+    }
+
+    private void requireRestricted(DocumentType type, Long personId) {
+        if (type.isRestricted() && !access.covers(Permission.PERSON_RESTRICTED, personId)) {
+            throw new lk.gov.ciaboc.hrms.common.OutOfScopeException(type.getNameEn() + " is a restricted document. You do not have permission to see or file it.");
+        }
     }
 
     private record Upload(String name, byte[] content) {}
@@ -495,16 +532,26 @@ public class PersonService {
 
     @Transactional
     public Attachment page(Long id, Long documentId, Long fileId) {
-        return attachments.find(Attachment.OwnerType.PERSON_DOCUMENT, document(id, documentId).getId(), fileId);
+        access.require(Permission.PERSON_VIEW, id);
+        PersonDocument d = document(id, documentId);
+        requireRestricted(documentTypes.findById(d.getDocumentTypeId()).orElseThrow(), id);
+        return attachments.find(Attachment.OwnerType.PERSON_DOCUMENT, d.getId(), fileId);
     }
 
+    /** A document filed by mistake is voided with a reason. It and its pages are kept and can still be opened. */
     @Transactional
-    public void remove(Long id, Long documentId) {
+    public void voidDocument(Long id, Long documentId, String reason) {
+        access.require(Permission.PERSON_EDIT, id);
         PersonDocument d = document(id, documentId);
-        attachmentRecords.findByOwnerTypeAndOwnerIdOrderById(Attachment.OwnerType.PERSON_DOCUMENT, d.getId())
-                .forEach(a -> attachments.delete(attachments.find(Attachment.OwnerType.PERSON_DOCUMENT, d.getId(), a.id())));
-        documents.delete(d);
-        audit.record("DELETE", "PersonDocument", d.getId(), "Removed a document from personal file " + person(id).getPersonNo());
+        requireRestricted(documentTypes.findById(d.getDocumentTypeId()).orElseThrow(), id);
+        if (d.isVoided()) throw new BusinessException("This document was voided already.");
+        String why = trim(reason, 1000);
+        if (why == null) throw new BusinessException("Enter the reason for voiding this document.");
+        d.setVoidedBy(CurrentUser.name());
+        d.setVoidedAt(Instant.now());
+        d.setVoidReason(why);
+        documents.save(d);
+        audit.record("VOID", "PersonDocument", d.getId(), "Voided a document in personal file " + person(id).getPersonNo(), why, null);
     }
 
     // ---- helpers --------------------------------------------------------------------------------------------------------

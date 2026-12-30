@@ -4,6 +4,7 @@ spring:
   datasource:
     url: ${HRMS_DB_URL:jdbc:postgresql://localhost:5432/ciaboc_establishment}
     username: ${HRMS_DB_USER:hrms}
+    # No default: the password comes from the environment only, never from this file.
     password: ${HRMS_DB_PASSWORD:Mt2021al}
   jpa:
     open-in-view: false
@@ -22,6 +23,18 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  # Official email for vacancy alerts. Leave HRMS_MAIL_HOST empty to send alerts in the application only.
+  mail:
+    host: ${HRMS_MAIL_HOST:}
+    port: ${HRMS_MAIL_PORT:587}
+    username: ${HRMS_MAIL_USER:}
+    password: ${HRMS_MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${HRMS_MAIL_AUTH:true}
+      mail.smtp.starttls.enable: ${HRMS_MAIL_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   jackson:
     default-property-inclusion: always
     serialization:
@@ -60,3 +73,12 @@ hrms:
     lock-minutes: 15
     # Used once, when the user table is empty. If blank, a random password is generated and logged.
     initial-admin-password: ${HRMS_ADMIN_PASSWORD:}
+  # The address users open the HRMS at, for links in emails, e.g. https://hrms.ciaboc.gov.lk
+  app-url: ${HRMS_APP_URL:}
+  mail:
+    from: ${HRMS_MAIL_FROM:}
+    # When set, users' official email addresses must be at this domain, e.g. ciaboc.gov.lk
+    allowed-domain: ${HRMS_MAIL_DOMAIN:}
+  public:
+    # Websites allowed to read the open vacancies from their own pages, comma-separated, e.g. https://www.ciaboc.gov.lk
+    allowed-origins: ${HRMS_PUBLIC_ORIGINS:}

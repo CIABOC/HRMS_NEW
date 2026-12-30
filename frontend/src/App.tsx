@@ -10,8 +10,8 @@ import { api, ApiError, type ChangeSetSummary, type CadreRequest, type InboxItem
 import { LanguageSwitch } from './components/LanguageSwitch';
 import { useI18n } from './i18n';
 import { MeContext, useCan, useMe, useSave } from './lib';
-import { Login } from './pages/Login';
-import { FormDialog, Loading, TextField } from './ui';
+import { returnAfterSignIn, SignIn } from './pages/Login';
+import { Loading } from './ui';
 
 const Overview = lazy(() => import('./pages/Overview'));
 const OrgChart = lazy(() => import('./pages/org/OrgChartPage'));
@@ -43,6 +43,9 @@ const CareersPortal = lazy(() => import('./pages/careers/Careers'));
 
 export function App() {
   const client = useQueryClient();
+  const navigate = useNavigate();
+  // Set when the session ends while the HRMS is open, so the page explains it instead of leaving at once.
+  const [expired, setExpired] = useState(false);
   // The careers page is public: it needs no sign-in and never shows the staff system.
   const isPublic = useLocation().pathname.startsWith('/careers');
   const me = useQuery({
@@ -55,15 +58,25 @@ export function App() {
     staleTime: Infinity,
   });
   useEffect(() => {
-    const out = () => signedOut(client);
+    const out = () => {
+      setExpired(true);
+      signedOut(client);
+    };
     window.addEventListener('hrms:signed-out', out);
     return () => window.removeEventListener('hrms:signed-out', out);
   }, [client]);
+  // Back from the SSO: go on to the page the person was on.
+  const signedIn = !!me.data;
+  useEffect(() => {
+    if (!signedIn) return;
+    const to = returnAfterSignIn();
+    if (to) navigate(to, { replace: true });
+  }, [signedIn, navigate]);
 
   if (isPublic) return <Suspense fallback={<Loading />}><CareersPortal /></Suspense>;
   if (me.isPending) return <Loading />;
   if (me.isError) return <p role="alert" className="p-8 text-center text-red-ink">{me.error.message}</p>;
-  if (!me.data) return <Login onDone={(m) => client.setQueryData(['me'], m)} />;
+  if (!me.data) return <SignIn expired={expired} />;
   return <MeContext.Provider value={me.data}><Shell /></MeContext.Provider>;
 }
 
@@ -109,7 +122,7 @@ const nav: { label: string | null; items: NavItem[] }[] = [
     { to: '/reference', label: 'Reference data', icon: SlidersHorizontal, need: ['ORG_VIEW'] },
     { to: '/person-form', label: 'Personal file setup', icon: FileCog, need: ['PERSON_FORM_ADMIN'] },
     { to: '/workflows', label: 'Approval workflows', icon: GitBranch, need: ['WORKFLOW_ADMIN'] },
-    { to: '/users', label: 'Users', icon: UserCog, need: ['USER_ADMIN'] },
+    { to: '/users', label: 'People and access', icon: UserCog, need: ['USER_ADMIN'] },
     { to: '/audit', label: 'Audit trail', icon: History, need: ['AUDIT_VIEW'] },
   ] },
 ];
@@ -183,7 +196,7 @@ function Notifications() {
   );
 }
 
-function UserMenu({ onPassword, onSignOut }: { onPassword: () => void; onSignOut: () => void }) {
+function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   const { t } = useI18n();
   const me = useMe();
   const [open, setOpen] = useState(false);
@@ -203,8 +216,10 @@ function UserMenu({ onPassword, onSignOut }: { onPassword: () => void; onSignOut
           <div className="border-b border-rule px-3 pt-1.5 pb-2.5">
             <p className="font-semibold">{me.displayName}</p>
             <p className="text-[12.5px] text-ink-2">{me.username}</p>
+            {me.roleName && <p className="mt-0.5 text-[12.5px] text-ink-2">{me.roleName}</p>}
           </div>
-          <button role="menuitem" className={item} onClick={() => { close(); onPassword(); }}><KeyRound className="size-4 text-ink-2" /> {t('Change password')}</button>
+          {/* Password and account are managed in the SSO. */}
+          <a role="menuitem" className={item} href={me.ssoUrl} target="_blank" rel="noreferrer" onClick={close}><KeyRound className="size-4 text-ink-2" /> {t('My SSO account')}</a>
           <button role="menuitem" className={`${item} text-red-ink`} onClick={() => { close(); onSignOut(); }}><LogOut className="size-4" /> {t('Sign out')}</button>
         </div>
       )}
@@ -225,13 +240,14 @@ function Shell() {
   const [open, setOpen] = useState(false);
   /** Desktop: the menu folds to a strip of icons. Remembered on this computer. */
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('hrms.menu') === 'collapsed');
-  const [password, setPassword] = useState(false);
   useEffect(() => setOpen(false), [location.pathname]);
   useEffect(() => localStorage.setItem('hrms.menu', collapsed ? 'collapsed' : 'open'), [collapsed]);
-  // Not useSave: that refetches every query, which would only race the sign-out with 401s.
+  // Not useSave: that refetches every query, which would only race the sign-out with 401s. The browser then goes to the SSO,
+  // which ends its session too and comes back to the HRMS.
   const signOut = useMutation({
-    mutationFn: () => api.post('/auth/logout'),
-    onSettled: () => signedOut(client),
+    mutationFn: () => api.post<{ redirect: string }>('/auth/logout'),
+    onSuccess: (r) => window.location.assign(r.redirect),
+    onError: () => signedOut(client),
   });
 
   const sections = nav.map((s) => ({ ...s, items: s.items.filter((n) => n.need.length === 0 || n.need.some(can)) })).filter((s) => s.items.length > 0);
@@ -294,7 +310,7 @@ function Shell() {
             <LanguageSwitch />
             <Notifications />
             <span className="mx-0.5 hidden h-6 w-px bg-rule sm:block" />
-            <UserMenu onPassword={() => setPassword(true)} onSignOut={() => signOut.mutate(undefined)} />
+            <UserMenu onSignOut={() => signOut.mutate(undefined)} />
           </div>
         </header>
         <main id="main" className="min-w-0 flex-1">
@@ -337,19 +353,6 @@ function Shell() {
           </Suspense>
         </main>
       </div>
-      {password && <PasswordDialog onClose={() => setPassword(false)} />}
     </div>
-  );
-}
-
-function PasswordDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n();
-  const [f, setF] = useState({ currentPassword: '', newPassword: '' });
-  const save = useSave(() => api.post('/auth/password', f), 'Password changed.', onClose);
-  return (
-    <FormDialog title={t('Change password')} onClose={onClose} onSubmit={() => save.mutate(undefined)} busy={save.isPending}>
-      <TextField label="Current password" type="password" autoComplete="current-password" required value={f.currentPassword} onChange={(e) => setF({ ...f, currentPassword: e.target.value })} />
-      <TextField label="New password" type="password" autoComplete="new-password" required minLength={10} hint="At least 10 characters" value={f.newPassword} onChange={(e) => setF({ ...f, newPassword: e.target.value })} />
-    </FormDialog>
   );
 }

@@ -39,7 +39,8 @@ class WorkflowTest extends IntegrationTest {
 
     private String user(String prefix, String role) {
         String name = prefix + N.incrementAndGet() + "_" + System.nanoTime() % 100000;
-        userService.create(name, "User " + name, "Workflow-Test-Pass-1", Set.of(role));
+        person(name, role, role.equals("APPROVING_AUTHORITY") ? new Permission[] {Permission.ORG_VIEW, Permission.CADRE_APPROVE}
+                : new Permission[] {Permission.ORG_VIEW, Permission.EXPORT});
         return name;
     }
 
@@ -151,6 +152,31 @@ class WorkflowTest extends IntegrationTest {
         as(expert, Permission.ORG_VIEW);
         cadre.approve(id, null);
         assertThat(cadre.get(id).status()).isEqualTo(RequestStatus.APPROVED);
+    }
+
+    @Test
+    void aRoleFromTheSsoApprovesWithinTheUnitsItsHolderIsLimitedTo() {
+        as("wfadmin", Permission.WORKFLOW_ADMIN);
+        Long draft = config.draft(CadreService.PROCESS);
+        StepInput byRole = new StepInput(1, "Head of finance", ApproverType.ROLE, "FINANCE_HEAD", UnitRule.SUBJECT_UNIT, null, null, null);
+        refused(() -> config.saveSteps(draft, List.of(byRole))).hasMessageContaining("signed in with");
+
+        String head = user("finhead", "VIEWER");
+        person(head, "FINANCE_HEAD", Permission.ORG_VIEW);
+        as("wfadmin", Permission.WORKFLOW_ADMIN);
+        config.saveSteps(draft, List.of(byRole));
+        config.publish(draft, today(), "test");
+
+        Long id = submitCadre(input("FIN", 1, SEP, PostStatus.FROZEN, null));
+        as(head, Permission.ORG_VIEW);
+        assertThat(engine.status(CadreService.PROCESS, id).canAct()).isTrue();
+
+        // Limited to another division, the head no longer approves for finance.
+        as("useradmin", Permission.USER_ADMIN);
+        Long headId = jdbc.queryForObject("select id from app_user where username = ?", Long.class, head);
+        userService.addLimit(headId, unit("IT"), today(), null, "Appointed head of the IT division");
+        as(head, Permission.ORG_VIEW);
+        assertThat(engine.status(CadreService.PROCESS, id).canAct()).isFalse();
     }
 
     @Test

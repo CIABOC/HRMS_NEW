@@ -6,22 +6,19 @@ import java.time.LocalDate;
 import lombok.Getter;
 import lombok.Setter;
 
-/** A user holds a role for [effectiveFrom, effectiveTo), optionally only within one unit. Closed, never deleted. */
+/**
+ * Limits a person's work to an organizational unit and the units below it for [effectiveFrom, effectiveTo), for example a
+ * divisional HR officer (SRS 3.4.4). The SSO says what a person may do; this says where. Closed, never deleted.
+ */
 @Entity
 @Getter
 @Setter
-public class RoleAssignment {
+public class UnitLimit {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @Column(name = "user_id")
     private Long userId;
-
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "role_id")
-    private AppRole role;
-
-    /** Null: the whole Commission. */
     private Long unitId;
     private LocalDate effectiveFrom;
     /** Exclusive; null means until further notice. */

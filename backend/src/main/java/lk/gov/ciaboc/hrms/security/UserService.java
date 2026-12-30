@@ -1,98 +1,117 @@
 package lk.gov.ciaboc.hrms.security;
 
-import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import lk.gov.ciaboc.hrms.common.EffectiveDated;
 import java.util.*;
 import lk.gov.ciaboc.hrms.audit.AuditService;
 import lk.gov.ciaboc.hrms.common.BusinessException;
+import lk.gov.ciaboc.hrms.common.EffectiveDated;
 import lk.gov.ciaboc.hrms.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
-import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.AuthorityUtils;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Local accounts. SSO will replace only the password check; roles and permissions stay here (SRS 3.4.5). */
+/**
+ * People who use the HRMS. They sign in through the CIABOC SSO, which owns their accounts, roles and permissions
+ * (SRS 3.4.5); the HRMS keeps no passwords. What stays here is the HRMS's own business: the employee record an account
+ * belongs to, the official email for alerts, and the organizational units a person's work is limited to (SRS 3.4.4).
+ */
 @Service
 @RequiredArgsConstructor
 public class UserService {
 
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
-    private static final int MIN_PASSWORD = 10;
 
     private final AppUserRepository users;
-    private final AppRoleRepository roles;
-    private final PasswordEncoder encoder;
+    private final UnitLimitRepository limits;
     private final AuditService audit;
-    private final RoleAssignmentRepository assignments;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
-    private final java.time.Clock clock;
     /** When set, an official email must be at this domain, for example ciaboc.gov.lk. */
     @Value("${hrms.mail.allowed-domain:}")
     private String emailDomain;
 
-    @Value("${hrms.security.max-failed-logins}")
-    private int maxFailedLogins;
-    @Value("${hrms.security.lock-minutes}")
-    private long lockMinutes;
-    @Value("${hrms.security.initial-admin-password}")
-    private String initialAdminPassword;
-
-    @EventListener(ApplicationReadyEvent.class)
-    @Order(0)
+    /**
+     * Records a sign-in through the SSO and returns the person's account. The account is found by the SSO's permanent ID;
+     * an account from before the SSO is linked once, by its username (SSO guide, section 5). Names, email, role and
+     * permissions are taken from the SSO every time.
+     */
     @Transactional
-    public void createFirstAdministrator() {
-        if (users.count() > 0) return;
-        String password = initialAdminPassword;
-        if (password.isBlank()) {
-            byte[] b = new byte[15];
-            new SecureRandom().nextBytes(b);
-            password = Base64.getUrlEncoder().withoutPadding().encodeToString(b);
-            log.warn("Created user 'admin' with generated password: {}  -- change it after signing in.", password);
+    public AppUser signedIn(SsoPerson p) {
+        if (p.subject() == null || p.subject().isBlank() || p.username() == null || p.username().isBlank()) {
+            throw new BusinessException("The SSO did not say who signed in.");
         }
-        create("admin", "System Administrator", password, Set.of("SYSTEM_ADMIN"));
+        Optional<AppUser> bySubject = users.findBySsoSubject(p.subject());
+        Optional<AppUser> byName = users.findByUsernameIgnoreCase(p.username().trim());
+        AppUser u = bySubject.or(() -> byName.filter(x -> x.getSsoSubject() == null)).orElseGet(AppUser::new);
+        boolean created = u.getId() == null;
+        boolean linked = !created && u.getSsoSubject() == null;
+        // A username can change in the SSO. It cannot take one that the HRMS knows as somebody else's.
+        if (byName.isPresent() && !byName.get().getId().equals(u.getId())) {
+            if (created) {
+                throw new BusinessException("The username " + p.username().trim() + " belongs to another person in the HRMS. Ask the HRMS administrator.");
+            }
+            log.warn("The SSO renamed {} to {}, which another HRMS account has; keeping the old username", u.getUsername(), p.username());
+        } else {
+            u.setUsername(p.username().trim());
+        }
+        u.setSsoSubject(p.subject());
+        u.setDisplayName(p.name() == null || p.name().isBlank() ? u.getUsername() : p.name().trim());
+        if (p.email() != null && !p.email().isBlank()) {
+            try {
+                u.setEmail(checkEmail(p.email(), u.getId()));
+            } catch (BusinessException e) {
+                log.warn("Keeping the HRMS email of {}: the one from the SSO is not usable ({})", u.getUsername(), e.getMessage());
+            }
+        }
+
+        Set<Permission> granted = EnumSet.noneOf(Permission.class);
+        List<String> unknown = new ArrayList<>();
+        for (String code : p.permissions()) {
+            Permission.fromCode(code).ifPresentOrElse(granted::add, () -> unknown.add(code));
+        }
+        if (!unknown.isEmpty()) log.info("Ignoring permissions the HRMS does not know for {}: {}", u.getUsername(), unknown);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("role", p.roleCode());
+        details.put("permissions", granted.stream().map(Permission::code).sorted().toList());
+        if (!created && (!Objects.equals(u.getSsoRoleCode(), p.roleCode()) || !u.getPermissions().equals(granted))) {
+            details.put("roleBefore", u.getSsoRoleCode());
+            details.put("permissionsBefore", u.getPermissions().stream().map(Permission::code).sorted().toList());
+        }
+        u.setSsoRoleCode(p.roleCode());
+        u.setSsoRoleName(p.roleName() == null || p.roleName().isBlank() ? p.roleCode() : p.roleName().trim());
+        u.getPermissions().clear();
+        u.getPermissions().addAll(granted);
+        u.setActive(true);
+        u.setLastLoginAt(Instant.now());
+        u.setAccessCheckedAt(Instant.now());
+        users.saveAndFlush(u);
+        audit.recordAs(u.getUsername(), "LOGIN", "User", u.getId(), created ? "Signed in through the SSO for the first time"
+                : linked ? "Signed in through the SSO; linked to the account from before the SSO" : "Signed in through the SSO", null, details);
+        return u;
     }
 
-    /** Empty when the credentials are wrong, or the account is inactive or locked. The caller must not say which. */
+    /**
+     * An account for someone who has not signed in yet, such as the fictional demo people. It is linked when a person with
+     * this username first signs in through the SSO, and the SSO's role and permissions replace these then.
+     */
     @Transactional
-    public Optional<AppUser> login(String username, String password) {
-        Optional<AppUser> found = users.findByUsernameIgnoreCase(username.trim());
-        if (found.isEmpty()) {
-            encoder.encode("unknown-user"); // same work as for a real account, so timing reveals nothing
-            audit.recordAs("anonymous", "LOGIN_FAILED", "User", null, "Failed sign-in for an unknown username", null, null);
-            return Optional.empty();
-        }
-        AppUser user = found.get();
-        boolean locked = user.getLockedUntil() != null && user.getLockedUntil().isAfter(Instant.now());
-        boolean matches = encoder.matches(password, user.getPasswordHash());
-        if (!matches || locked || !user.isActive()) {
-            if (!matches && !locked) {
-                user.setFailedLogins(user.getFailedLogins() + 1);
-                if (user.getFailedLogins() >= maxFailedLogins) {
-                    user.setLockedUntil(Instant.now().plus(Duration.ofMinutes(lockMinutes)));
-                    user.setFailedLogins(0);
-                }
-            }
-            String why = !user.isActive() ? "account inactive" : locked ? "account locked" : "wrong password";
-            audit.recordAs(user.getUsername(), "LOGIN_FAILED", "User", user.getId(), "Failed sign-in: " + why, null, null);
-            return Optional.empty();
-        }
-        user.setFailedLogins(0);
-        user.setLockedUntil(null);
-        user.setLastLoginAt(Instant.now());
-        audit.recordAs(user.getUsername(), "LOGIN", "User", user.getId(), "Signed in", null, null);
-        return Optional.of(user);
+    public AppUser createUnlinked(String username, String displayName, String roleCode, String roleName, Set<Permission> permissions) {
+        if (users.findByUsernameIgnoreCase(username).isPresent()) throw new BusinessException("There is already a user " + username + ".");
+        AppUser u = new AppUser();
+        u.setUsername(username);
+        u.setDisplayName(displayName);
+        u.setSsoRoleCode(roleCode);
+        u.setSsoRoleName(roleName);
+        u.getPermissions().addAll(permissions);
+        users.saveAndFlush(u);
+        audit.record("CREATE", "User", u.getId(), "Added " + username + ", to be linked at the first sign-in through the SSO", null,
+                Map.of("role", roleCode, "permissions", permissions.stream().map(Permission::code).sorted().toList()));
+        return u;
     }
 
     public static UsernamePasswordAuthenticationToken authentication(AppUser user, LocalDate date) {
@@ -100,75 +119,26 @@ public class UserService {
                 AuthorityUtils.createAuthorityList(user.authorities(date)));
     }
 
-    private LocalDate today() {
-        return LocalDate.now(clock);
+    /** The roles of people who have signed in, by code, with the name the SSO gives them. */
+    @Transactional(readOnly = true)
+    public Map<String, String> knownRoles() {
+        Map<String, String> out = new TreeMap<>();
+        for (AppUser u : users.findAll()) {
+            if (u.getSsoRoleCode() != null) out.putIfAbsent(u.getSsoRoleCode().toUpperCase(Locale.ROOT), u.getSsoRoleName());
+        }
+        return out;
     }
 
+    /** The official email for alerts, for people whose SSO account has none. The SSO's address replaces it at sign-in. */
     @Transactional
-    public AppUser create(String username, String displayName, String password, Set<String> roleCodes, String email) {
-        AppUser u = create(username, displayName, password, roleCodes);
-        u.setEmail(checkEmail(email, u.getId()));
-        return u;
-    }
-
-    @Transactional
-    public AppUser create(String username, String displayName, String password, Set<String> roleCodes) {
-        checkPassword(password);
-        if (users.findByUsernameIgnoreCase(username.trim()).isPresent()) {
-            throw new BusinessException("The username '" + username.trim() + "' is already in use.");
+    public AppUser setEmail(Long userId, String email) {
+        AppUser u = find(userId);
+        String e = checkEmail(email, userId);
+        if (!Objects.equals(e, u.getEmail())) {
+            audit.record("UPDATE", "User", userId, "Changed the official email of " + u.getUsername(), null,
+                    Map.of("emailBefore", String.valueOf(u.getEmail()), "email", String.valueOf(e)));
+            u.setEmail(e);
         }
-        Set<AppRole> chosen = resolve(roleCodes);
-        AppUser u = new AppUser();
-        u.setUsername(username.trim());
-        u.setDisplayName(displayName.trim());
-        u.setPasswordHash(encoder.encode(password));
-        users.saveAndFlush(u);
-        for (AppRole r : chosen) addAssignment(u, r, null, today(), null, "Assigned when the account was created");
-        audit.record("CREATE", "User", u.getId(), "Created user " + u.getUsername(), null, Map.of("roles", List.copyOf(roleCodes)));
-        return u;
-    }
-
-    /**
-     * Updates the account. The roles are the ones held for the whole Commission from today: newly ticked roles start
-     * today, unticked ones end today. Assignments limited to a unit or dated otherwise are managed one by one.
-     */
-    @Transactional
-    public AppUser update(Long id, String displayName, boolean active, Set<String> roleCodes, String newPassword, String email) {
-        AppUser u = find(id);
-        String newEmail = checkEmail(email, id);
-        if (!Objects.equals(newEmail, u.getEmail())) {
-            audit.record("UPDATE", "User", id, "Changed the official email of " + u.getUsername(), null,
-                    Map.of("emailBefore", String.valueOf(u.getEmail()), "email", String.valueOf(newEmail)));
-            u.setEmail(newEmail);
-        }
-        boolean self = u.getUsername().equalsIgnoreCase(CurrentUser.name());
-        if (self && (!active || !roleCodes.contains("SYSTEM_ADMIN"))) {
-            throw new BusinessException("You cannot deactivate yourself or remove your own administrator role.");
-        }
-        Set<AppRole> chosen = resolve(roleCodes);
-        boolean reset = newPassword != null && !newPassword.isBlank();
-        List<String> before = wholeCommissionRoles(u);
-        Map<String, Object> details = Map.of(
-                "rolesBefore", before, "rolesAfter", roleCodes.stream().sorted().toList(),
-                "activeBefore", u.isActive(), "activeAfter", active, "passwordReset", reset);
-        u.setDisplayName(displayName.trim());
-        u.setActive(active);
-        LocalDate today = today();
-        for (RoleAssignment a : List.copyOf(u.getAssignments())) {
-            if (a.getUnitId() == null && a.reaches(today) && chosen.stream().noneMatch(r -> r.getId().equals(a.getRole().getId()))) {
-                close(a, today, "Role removed from the account");
-            }
-        }
-        for (AppRole r : chosen) {
-            if (!before.contains(r.getCode())) addAssignment(u, r, null, today, null, "Role added to the account");
-        }
-        if (reset) {
-            checkPassword(newPassword);
-            u.setPasswordHash(encoder.encode(newPassword));
-            u.setLockedUntil(null);
-            u.setFailedLogins(0);
-        }
-        audit.record("PERMISSION_CHANGE", "User", id, "Updated user " + u.getUsername(), null, details);
         return u;
     }
 
@@ -185,62 +155,58 @@ public class UserService {
         return e;
     }
 
-    /** Roles held for the whole Commission today or from a later date. */
-    public List<String> wholeCommissionRoles(AppUser u) {
-        LocalDate today = today();
-        return u.getAssignments().stream().filter(a -> a.getUnitId() == null && a.reaches(today))
-                .map(a -> a.getRole().getCode()).distinct().sorted().toList();
-    }
-
-    /** Gives a role for a period, optionally only within one unit (SRS 3.4.2, 3.4.4). Acting responsibilities are dated assignments. */
+    /** Limits a person's unit-scoped permissions to a unit and the units below it, for a period (SRS 3.4.4). */
     @Transactional
-    public RoleAssignment assign(Long userId, String roleCode, Long unitId, LocalDate from, LocalDate lastDay, String reason) {
+    public UnitLimit addLimit(Long userId, Long unitId, LocalDate from, LocalDate lastDay, String reason) {
         AppUser u = find(userId);
-        AppRole role = resolve(Set.of(roleCode)).iterator().next();
-        if (unitId != null) {
-            if (jdbc.queryForObject("select count(*) from org_unit where id = ?", Integer.class, unitId) == 0) {
-                throw new NotFoundException("Organizational unit", unitId);
-            }
-            if (role.getPermissions().stream().noneMatch(Permission::unitScoped)) {
-                throw new BusinessException("None of the permissions of " + role.getName() + " can be limited to a unit. Assign it for the whole Commission.");
-            }
+        if (unitId == null || jdbc.queryForObject("select count(*) from org_unit where id = ?", Integer.class, unitId) == 0) {
+            throw new NotFoundException("Organizational unit", unitId);
         }
-        if (reason == null || reason.isBlank()) throw new BusinessException("Enter the reason for the assignment, for example the appointment letter.");
+        if (from == null) throw new BusinessException("Enter the first day.");
+        if (reason == null || reason.isBlank()) throw new BusinessException("Enter the reason for the limit, for example the appointment letter.");
         LocalDate to = lastDay == null ? null : lastDay.plusDays(1);
         if (to != null && !to.isAfter(from)) throw new BusinessException("The last day cannot be before the first day.");
-        for (RoleAssignment a : u.getAssignments()) {
-            boolean same = a.getRole().getId().equals(role.getId()) && Objects.equals(a.getUnitId(), unitId);
-            boolean overlaps = (a.getEffectiveTo() == null || a.getEffectiveTo().isAfter(from)) && (to == null || to.isAfter(a.getEffectiveFrom()));
-            if (same && overlaps && !a.getEffectiveFrom().equals(a.getEffectiveTo())) {
-                throw new BusinessException(u.getUsername() + " already holds " + role.getName() + " for part of this period.");
+        for (UnitLimit l : u.getLimits()) {
+            boolean overlaps = (l.getEffectiveTo() == null || l.getEffectiveTo().isAfter(from)) && (to == null || to.isAfter(l.getEffectiveFrom()));
+            if (l.getUnitId().equals(unitId) && overlaps && !l.getEffectiveFrom().equals(l.getEffectiveTo())) {
+                throw new BusinessException(u.getUsername() + " is already limited to this unit for part of this period.");
             }
         }
-        RoleAssignment a = addAssignment(u, role, unitId, from, to, reason.trim());
+        UnitLimit l = new UnitLimit();
+        l.setUserId(u.getId());
+        l.setUnitId(unitId);
+        l.setEffectiveFrom(from);
+        l.setEffectiveTo(to);
+        l.setReason(reason.trim());
+        l.setAssignedBy(CurrentUser.name());
+        limits.save(l);
+        u.getLimits().add(0, l);
         Map<String, Object> details = new LinkedHashMap<>();
-        details.put("role", role.getCode());
         details.put("unitId", unitId);
         details.put("from", from.toString());
         details.put("lastDay", lastDay == null ? null : lastDay.toString());
-        audit.record("PERMISSION_CHANGE", "User", userId, "Assigned role " + role.getName() + " to " + u.getUsername(), reason.trim(), details);
-        return a;
+        audit.record("PERMISSION_CHANGE", "User", userId, "Limited " + u.getUsername() + " to an organizational unit", reason.trim(), details);
+        return l;
     }
 
-    /** Ends an assignment after the given last day. The row stays as history. */
+    /** Ends a limit after the given last day. The row stays as history. */
     @Transactional
-    public void endAssignment(Long userId, Long assignmentId, LocalDate lastDay, String reason) {
+    public void endLimit(Long userId, Long limitId, LocalDate lastDay, String reason) {
         AppUser u = find(userId);
-        RoleAssignment a = assignments.findById(assignmentId).filter(x -> x.getUserId().equals(userId))
-                .orElseThrow(() -> new NotFoundException("Role assignment", assignmentId));
-        if (reason == null || reason.isBlank()) throw new BusinessException("Enter the reason for ending the assignment.");
+        UnitLimit l = limits.findById(limitId).filter(x -> x.getUserId().equals(userId))
+                .orElseThrow(() -> new NotFoundException("Unit limit", limitId));
+        if (lastDay == null) throw new BusinessException("Enter the last day.");
+        if (reason == null || reason.isBlank()) throw new BusinessException("Enter the reason for ending the limit.");
         LocalDate to = lastDay.plusDays(1);
-        if (to.isBefore(a.getEffectiveFrom())) throw new BusinessException("The last day cannot be before the assignment starts.");
-        if (a.getEffectiveTo() != null && !to.isBefore(a.getEffectiveTo())) throw new BusinessException("The assignment already ends by then.");
-        if (u.getUsername().equalsIgnoreCase(CurrentUser.name()) && a.getRole().isBuiltIn() && a.getUnitId() == null) {
-            throw new BusinessException("You cannot end your own administrator role.");
-        }
-        close(a, to, reason.trim());
-        audit.record("PERMISSION_CHANGE", "User", userId, "Ended role " + a.getRole().getName() + " of " + u.getUsername()
-                + " after " + lastDay.format(EffectiveDated.DISPLAY), reason.trim(), Map.of("assignmentId", assignmentId));
+        if (to.isBefore(l.getEffectiveFrom())) throw new BusinessException("The last day cannot be before the limit starts.");
+        if (l.getEffectiveTo() != null && !to.isBefore(l.getEffectiveTo())) throw new BusinessException("The limit already ends by then.");
+        // A future limit ended before it starts keeps an empty period, like other dated records.
+        l.setEffectiveTo(to.isBefore(l.getEffectiveFrom()) ? l.getEffectiveFrom() : to);
+        l.setEndedBy(CurrentUser.name());
+        l.setEndedAt(Instant.now());
+        l.setEndReason(reason.trim());
+        audit.record("PERMISSION_CHANGE", "User", userId, "Ended a unit limit of " + u.getUsername() + " after "
+                + lastDay.format(EffectiveDated.DISPLAY), reason.trim(), Map.of("limitId", limitId, "unitId", l.getUnitId()));
     }
 
     /** Links the account to the employee it belongs to, or unlinks it. */
@@ -263,54 +229,8 @@ public class UserService {
         audit.record("UPDATE", "User", userId, "Linked " + u.getUsername() + " to an employee record", null, details);
     }
 
-    private RoleAssignment addAssignment(AppUser u, AppRole role, Long unitId, LocalDate from, LocalDate to, String reason) {
-        RoleAssignment a = new RoleAssignment();
-        a.setUserId(u.getId());
-        a.setRole(role);
-        a.setUnitId(unitId);
-        a.setEffectiveFrom(from);
-        a.setEffectiveTo(to);
-        a.setReason(reason);
-        a.setAssignedBy(CurrentUser.name());
-        assignments.save(a);
-        u.getAssignments().add(0, a);
-        return a;
-    }
-
-    /** A future assignment ended before it starts keeps an empty period, like other dated records. */
-    private void close(RoleAssignment a, LocalDate to, String reason) {
-        a.setEffectiveTo(to.isBefore(a.getEffectiveFrom()) ? a.getEffectiveFrom() : to);
-        a.setEndedBy(CurrentUser.name());
-        a.setEndedAt(Instant.now());
-        a.setEndReason(reason);
-    }
-
     private AppUser find(Long id) {
         return users.findById(id).orElseThrow(() -> new NotFoundException("User", id));
     }
 
-    @Transactional
-    public void changeOwnPassword(String current, String next) {
-        AppUser u = users.findByUsernameIgnoreCase(CurrentUser.name()).orElseThrow();
-        if (!encoder.matches(current, u.getPasswordHash())) throw new BusinessException("The current password is not correct.");
-        checkPassword(next);
-        u.setPasswordHash(encoder.encode(next));
-        audit.record("PASSWORD_CHANGE", "User", u.getId(), "Changed own password");
-    }
-
-    private Set<AppRole> resolve(Set<String> codes) {
-        List<AppRole> found = roles.findByCodeIn(codes);
-        if (found.size() != codes.size()) throw new BusinessException("One of the selected roles does not exist.");
-        found.stream().filter(r -> !r.isActive()).findFirst().ifPresent(r -> {
-            throw new BusinessException("The role " + r.getName() + " is inactive.");
-        });
-        return new HashSet<>(found);
-    }
-
-    private static void checkPassword(String p) {
-        // bcrypt cannot use more than 72 bytes, so longer input is refused rather than silently cut.
-        if (p.length() < MIN_PASSWORD || p.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new BusinessException("The password must have at least " + MIN_PASSWORD + " and at most 72 characters.");
-        }
-    }
 }

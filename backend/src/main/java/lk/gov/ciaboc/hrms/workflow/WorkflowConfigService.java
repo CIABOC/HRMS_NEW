@@ -32,7 +32,7 @@ public class WorkflowConfigService {
     private final WorkflowStepRepository steps;
     private final WorkflowDelegationRepository delegations;
     private final AppUserRepository users;
-    private final AppRoleRepository roles;
+    private final UserService userService;
     private final DesignationRepository designations;
     private final AuditService audit;
     private final Clock clock;
@@ -116,7 +116,11 @@ public class WorkflowConfigService {
             } else {
                 s.setApproverType(in.approverType());
                 String value = approverValue(in.approverType(), in.approverValue());
-                if (value == null) issues.add(where + "choose a valid " + in.approverType().name().toLowerCase() + ".");
+                if (value == null && in.approverType() == WorkflowStep.ApproverType.ROLE) {
+                    issues.add(where + "choose a role that someone has signed in with; the roles are defined in the SSO.");
+                } else if (value == null) {
+                    issues.add(where + "choose a valid " + in.approverType().name().toLowerCase() + ".");
+                }
                 s.setApproverValue(value);
             }
             s.setUnitRule(in.unitRule() == null ? WorkflowStep.UnitRule.ANY : in.unitRule());
@@ -178,7 +182,7 @@ public class WorkflowConfigService {
         boolean admin = CurrentUser.has(Permission.WORKFLOW_ADMIN);
         return new Options(
                 admin ? Arrays.stream(Permission.values()).map(p -> new Choice(p.name(), p.module() + " - " + p.description())).toList() : List.of(),
-                admin ? roles.findAll(Sort.by("name")).stream().filter(AppRole::isActive).map(r -> new Choice(r.getCode(), r.getName())).toList() : List.of(),
+                admin ? userService.knownRoles().entrySet().stream().map(r -> new Choice(r.getKey(), r.getValue())).toList() : List.of(),
                 admin ? designations.findAll(Sort.by("sortOrder", "nameEn")).stream().filter(Designation::isActive)
                         .map(d -> new Choice(d.getCode(), d.getNameEn())).toList() : List.of(),
                 users.findAll(Sort.by("displayName")).stream().filter(AppUser::isActive).map(u -> new Choice(u.getUsername(), u.getDisplayName())).toList(),
@@ -255,7 +259,7 @@ public class WorkflowConfigService {
         if (v == null) return null;
         return switch (type) {
             case PERMISSION -> Arrays.stream(Permission.values()).map(Enum::name).filter(n -> n.equals(v)).findFirst().orElse(null);
-            case ROLE -> roles.findByCodeIn(List.of(v)).stream().findFirst().map(AppRole::getCode).orElse(null);
+            case ROLE -> userService.knownRoles().keySet().stream().filter(c -> c.equalsIgnoreCase(v)).findFirst().orElse(null);
             case DESIGNATION -> designations.findAll().stream().filter(d -> d.getCode().equalsIgnoreCase(v)).findFirst().map(Designation::getCode).orElse(null);
             case USER -> users.findByUsernameIgnoreCase(v).filter(AppUser::isActive).map(AppUser::getUsername).orElse(null);
         };

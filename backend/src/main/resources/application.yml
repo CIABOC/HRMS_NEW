@@ -42,18 +42,27 @@ spring:
 
 server:
   port: ${HRMS_PORT:8088}
+  # Behind nginx: take the public address from X-Forwarded-Host, -Port and -Proto, for the sign-in addresses.
   forward-headers-strategy: native
+  tomcat:
+    # Redirects keep the address the browser used, also behind a proxy.
+    use-relative-redirects: true
   servlet:
     session:
       timeout: ${HRMS_SESSION_TIMEOUT:30m}
       cookie:
         name: HRMS_SESSION
         http-only: true
-        same-site: strict
+        # Lax, not strict: with strict, the browser drops the cookie on the way back from the SSO and the sign-in fails.
+        same-site: lax
         # Browsers accept Secure cookies on http://localhost. Only turn this off for a plain-HTTP test host.
         secure: ${HRMS_COOKIE_SECURE:true}
 
 management:
+  health:
+    mail:
+      # Email is optional (HRMS_MAIL_HOST): without a mail server the HRMS is still up. Failed emails are shown per alert.
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -68,12 +77,17 @@ springdoc:
 hrms:
   # All "today" calculations (effective dates) use this zone.
   time-zone: Asia/Colombo
-  security:
-    max-failed-logins: 5
-    lock-minutes: 15
-    # Used once, when the user table is empty. If blank, a random password is generated and logged.
-    initial-admin-password: ${HRMS_ADMIN_PASSWORD:}
-  # The address users open the HRMS at, for links in emails, e.g. https://hrms.ciaboc.gov.lk
+  # Sign-in through the CIABOC SSO (OpenID Connect). Accounts, passwords, roles and permissions are managed there.
+  sso:
+    # Exactly the public address of the SSO (its issuer), without a slash at the end, e.g. https://192.168.1.50:9443
+    url: ${SSO_URL:http://localhost:9000}
+    # How this server reaches the SSO, when not by its public address (e.g. http://ciaboc-sso:9000 on the same Docker host).
+    internal-url: ${SSO_INTERNAL_URL:}
+    client-id: ${SSO_CLIENT_ID:hrms}
+    # From the SSO administrator. Never put it in this file or in Git.
+    client-secret: ${SSO_CLIENT_SECRET:}
+  # The address people open the HRMS at, e.g. https://192.168.1.177:8443, for links in emails and the sign-in addresses
+  # registered in the SSO. When empty, the address of each request is used.
   app-url: ${HRMS_APP_URL:}
   mail:
     from: ${HRMS_MAIL_FROM:}

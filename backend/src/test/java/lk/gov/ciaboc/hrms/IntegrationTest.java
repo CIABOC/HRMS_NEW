@@ -11,7 +11,20 @@ import lk.gov.ciaboc.hrms.common.BusinessException;
 import lk.gov.ciaboc.hrms.establishment.*;
 import lk.gov.ciaboc.hrms.masterdata.*;
 import lk.gov.ciaboc.hrms.organization.*;
+import lk.gov.ciaboc.hrms.security.AppUser;
 import lk.gov.ciaboc.hrms.security.Permission;
+import lk.gov.ciaboc.hrms.security.SsoPerson;
+import lk.gov.ciaboc.hrms.security.UserService;
+import java.net.URLDecoder;
+import java.util.HashMap;
+import java.util.Map;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.util.UriComponentsBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.assertj.core.api.AbstractThrowableAssert;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
@@ -28,7 +41,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Runs against a real PostgreSQL, because the rules rely on its exclusion constraints, triggers and locks. */
-@SpringBootTest(properties = {"hrms.security.initial-admin-password=Test-Admin-Pass-1", "hrms.jobs.enabled=false"})
+@SpringBootTest(properties = {"hrms.jobs.enabled=false", "hrms.sso.client-id=" + FakeSso.CLIENT_ID, "hrms.sso.client-secret=" + FakeSso.CLIENT_SECRET})
 @AutoConfigureMockMvc
 public abstract class IntegrationTest {
 
@@ -38,6 +51,7 @@ public abstract class IntegrationTest {
     protected static final LocalDate SEP = LocalDate.of(2026, 9, 1);
 
     private static final EmbeddedPostgres POSTGRES;
+    protected static final FakeSso SSO = new FakeSso();
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
     static {
@@ -52,6 +66,7 @@ public abstract class IntegrationTest {
     static void database(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", () -> POSTGRES.getJdbcUrl("postgres", "postgres"));
         r.add("spring.datasource.username", () -> "postgres");
+        r.add("hrms.sso.url", SSO::url);
     }
 
     @Autowired protected JdbcTemplate jdbc;
@@ -100,6 +115,57 @@ public abstract class IntegrationTest {
                 .toArray(String[]::new);
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(name, null, authorities));
     }
+
+    // ---- people signing in through the SSO --------------------------------------------------------------------------------
+
+    @Autowired private UserService accounts;
+    @Autowired private MockMvc browser;
+
+    /** The person as the SSO describes them; the subject is "sub-" + username. */
+    protected static SsoPerson ssoPerson(String username, String roleCode, String email, Permission... permissions) {
+        return new SsoPerson("sub-" + username, username, "User " + username, email, roleCode, roleCode == null ? null : "Role " + roleCode,
+                java.util.Arrays.stream(permissions).map(Permission::code).toList());
+    }
+
+    /** Records a sign-in through the SSO, without the browser steps. */
+    protected AppUser person(String username, String roleCode, Permission... permissions) {
+        return accounts.signedIn(ssoPerson(username, roleCode, null, permissions));
+    }
+
+    /** The claims of the ID token the SSO gives for this person. */
+    protected static Map<String, Object> claims(String username, String roleCode, Permission... permissions) {
+        Map<String, Object> c = new HashMap<>();
+        c.put("sub", "sub-" + username);
+        c.put("preferred_username", username);
+        c.put("name", "User " + username);
+        c.put("roles", roleCode == null ? List.of() : List.of(roleCode));
+        if (roleCode != null) c.put("role_name", "Role " + roleCode);
+        c.put("permissions", java.util.Arrays.stream(permissions).map(Permission::code).toList());
+        c.put("sid", "sid-" + java.util.UUID.randomUUID());
+        return c;
+    }
+
+    /** Signs in through the SSO as a browser does, and returns the HRMS session. */
+    protected MockHttpSession signIn(String username, String roleCode, Permission... permissions) throws Exception {
+        MvcResult back = signInWith(claims(username, roleCode, permissions));
+        assertThat(back.getResponse().getRedirectedUrl()).isEqualTo("/");
+        return (MockHttpSession) back.getRequest().getSession(false);
+    }
+
+    /** Starts the sign-in, lets the SSO "sign in" a person with these claims, and returns the HRMS's answer to the way back. */
+    protected MvcResult signInWith(Map<String, Object> claims) throws Exception {
+        SecurityContextHolder.clearContext();
+        MvcResult start = browser.perform(get("/api/oauth2/authorization/sso")).andExpect(status().is3xxRedirection()).andReturn();
+        MockHttpSession session = (MockHttpSession) start.getRequest().getSession(false);
+        var query = UriComponentsBuilder.fromUriString(start.getResponse().getRedirectedUrl()).build().getQueryParams();
+        java.util.function.Function<String, String> param = n -> URLDecoder.decode(query.getFirst(n), StandardCharsets.UTF_8);
+        Map<String, Object> all = new HashMap<>(claims);
+        all.put("nonce", param.apply("nonce"));
+        String code = SSO.issue(all, param.apply("code_challenge"), param.apply("redirect_uri"));
+        return browser.perform(get("/api/login/oauth2/code/sso").param("code", code).param("state", param.apply("state")).session(session))
+                .andExpect(status().is3xxRedirection()).andReturn();
+    }
+
 
     protected Long newDesignation() {
         Designation d = new Designation();

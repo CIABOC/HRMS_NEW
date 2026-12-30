@@ -8,6 +8,11 @@ import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * A person who has used the HRMS. The CIABOC SSO owns the account itself: its password, its role and its permissions.
+ * This row links the person's records to them, keeps what the SSO said at the last sign-in, and holds what is the
+ * HRMS's own business: the employee record and the units the person's work is limited to.
+ */
 @Entity
 @Getter
 @Setter
@@ -15,29 +20,44 @@ public class AppUser {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** From the SSO, updated at every sign-in. Records name their author by it. */
     private String username;
     private String displayName;
-    private String passwordHash;
+    /** Kept so that records of people who have left still name them. */
     private boolean active = true;
-    private int failedLogins;
-    private Instant lockedUntil;
     private Instant lastLoginAt;
+    /** The permanent ID of the account in the SSO (claim "sub"). Empty until the person first signs in through it. */
     private String ssoSubject;
     /** The employee this account belongs to, if any. */
     private Long employeeId;
-    /** Official email, for alerts. */
+    /** Official email, for alerts. From the SSO when it has one. */
     private String email;
     private Instant createdAt = Instant.now();
+    /** The person's role in the HRMS, as the SSO gave it at the last sign-in. */
+    private String ssoRoleCode;
+    private String ssoRoleName;
+    /** When the SSO last confirmed the permissions; null while they are the ones carried over from before the SSO. */
+    private Instant accessCheckedAt;
 
-    /** Read-only here: assignments are written through their own repository. */
+    /** The permissions the SSO gave at the last sign-in. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "app_user_permission", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "permission")
+    @Enumerated(EnumType.STRING)
+    private Set<Permission> permissions = new HashSet<>();
+
+    /** Read-only here: limits are written through their own repository. */
     @OneToMany(fetch = FetchType.EAGER)
     @JoinColumn(name = "user_id", insertable = false, updatable = false)
     @OrderBy("effectiveFrom DESC, id DESC")
-    private List<RoleAssignment> assignments = new ArrayList<>();
+    private List<UnitLimit> limits = new ArrayList<>();
 
-    /** Assignments in force on the date, of roles that are active. */
-    public List<RoleAssignment> current(LocalDate date) {
-        return assignments.stream().filter(a -> a.inForceOn(date) && a.getRole().isActive()).toList();
+    public List<UnitLimit> limitsOn(LocalDate date) {
+        return limits.stream().filter(l -> l.inForceOn(date)).toList();
+    }
+
+    public boolean holdsRole(String roleCode) {
+        return ssoRoleCode != null && ssoRoleCode.equalsIgnoreCase(roleCode);
     }
 
     public Set<String> permissionNames(LocalDate date) {
@@ -45,22 +65,13 @@ public class AppUser {
     }
 
     /**
-     * Each permission held on the date, with the units it is limited to; an empty set means the whole Commission.
-     * A permission that is not unit-scoped is only granted by assignments to the whole Commission.
+     * Each permission held on the date, with the units it is limited to; an empty set means the whole Commission. A person
+     * limited to units holds every unit-scoped permission only there; the other permissions concern the whole Commission.
      */
     public Map<Permission, Set<Long>> grants(LocalDate date) {
+        Set<Long> units = limitsOn(date).stream().map(UnitLimit::getUnitId).collect(Collectors.toCollection(TreeSet::new));
         Map<Permission, Set<Long>> out = new EnumMap<>(Permission.class);
-        Set<Permission> everywhere = EnumSet.noneOf(Permission.class);
-        for (RoleAssignment a : current(date)) {
-            for (Permission p : a.getRole().getPermissions()) {
-                if (a.getUnitId() == null) {
-                    everywhere.add(p);
-                } else if (p.unitScoped()) {
-                    out.computeIfAbsent(p, k -> new TreeSet<>()).add(a.getUnitId());
-                }
-            }
-        }
-        everywhere.forEach(p -> out.put(p, Set.of()));
+        for (Permission p : permissions) out.put(p, p.unitScoped() ? units : Set.of());
         return out;
     }
 
@@ -72,9 +83,5 @@ public class AppUser {
             units.forEach(u -> out.add(p.inUnit(u)));
         });
         return out;
-    }
-
-    public List<String> roleCodes(LocalDate date) {
-        return current(date).stream().map(a -> a.getRole().getCode()).distinct().sorted().toList();
     }
 }

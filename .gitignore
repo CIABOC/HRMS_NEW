@@ -7,3 +7,8 @@ dist/
 .env
 *.log
 frontend/public/ocr/
+*.tsbuildinfo
+# Server-specific: certificates to trust, backups, and the settings written by deploy/install.sh
+certificates/*.crt
+backups/
+.env.new

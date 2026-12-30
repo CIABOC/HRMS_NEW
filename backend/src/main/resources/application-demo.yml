@@ -1,6 +1,4 @@
 # Fictional data for demonstrations and training. Never use this profile with real records.
-hrms:
-  demo:
-    password: ${HRMS_DEMO_PASSWORD:Demo-Pass-2026}
-  security:
-    initial-admin-password: ${HRMS_ADMIN_PASSWORD:Demo-Pass-2026}
+# The demo people (officer, senior, approver, auditor, viewer) sign in through the SSO: give them accounts there with
+# these usernames, and they are linked to the demo records at their first sign-in.
+hrms: {}

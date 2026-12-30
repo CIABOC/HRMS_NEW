@@ -14,7 +14,8 @@ import lk.gov.ciaboc.hrms.security.UserService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import lk.gov.ciaboc.hrms.security.Permission;
+import static lk.gov.ciaboc.hrms.security.Permission.*;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
@@ -54,8 +55,6 @@ public class DemoDataSeeder {
     private final Clock clock;
     private final lk.gov.ciaboc.hrms.security.AppUserRepository appUsers;
 
-    @Value("${hrms.demo.password}")
-    private String password;
 
     private int employeeNo;
 
@@ -66,17 +65,22 @@ public class DemoDataSeeder {
         if (requests.count() > 0) return;
         try {
             log.info("Seeding fictional demo data ...");
-            users.create("officer", "Demo Establishment Officer", password, Set.of("ESTABLISHMENT_OFFICER"));
-            users.create("senior", "Demo Senior Establishment Officer", password, Set.of("SENIOR_ESTABLISHMENT_OFFICER"));
-            users.create("approver", "Demo Approving Authority", password, Set.of("APPROVING_AUTHORITY"));
-            users.create("auditor", "Demo Auditor", password, Set.of("AUDITOR"));
-            users.create("viewer", "Demo Report Viewer", password, Set.of("VIEWER"));
+            // The demo people sign in through the SSO under these usernames, and are linked to these records then.
+            person("officer", "Demo Establishment Officer", "ESTABLISHMENT_OFFICER", "Establishment Officer", ORG_VIEW, ORG_EDIT, CADRE_EDIT,
+                    ESTABLISHMENT_EDIT, PERSON_VIEW, PERSON_EDIT, MASTER_EDIT, EXPORT);
+            person("senior", "Demo Senior Establishment Officer", "SENIOR_ESTABLISHMENT_OFFICER", "Senior Establishment Officer", ORG_VIEW,
+                    ORG_EDIT, CADRE_EDIT, ESTABLISHMENT_EDIT, ESTABLISHMENT_EXCEPTION, PERSON_VIEW, PERSON_EDIT, PERSON_RESTRICTED, MASTER_EDIT,
+                    EXPORT, PERFORMANCE_CONFIGURE, PERFORMANCE_MANAGE, RECRUITMENT_MANAGE, VACANCY_CONFIGURE);
+            person("approver", "Demo Approving Authority", "APPROVING_AUTHORITY", "Approving Authority", ORG_VIEW, ORG_APPROVE, CADRE_APPROVE,
+                    CADRE_EXCEPTION_APPROVE, PERSON_VIEW, PERSON_RESTRICTED, EXPORT, PERFORMANCE_DECIDE, PERFORMANCE_MANAGE, RECRUITMENT_APPROVE);
+            person("auditor", "Demo Auditor", "AUDITOR", "Auditor", ORG_VIEW, PERSON_VIEW, PERSON_RESTRICTED, AUDIT_VIEW, EXPORT);
+            person("viewer", "Demo Report Viewer", "VIEWER", "Viewer", ORG_VIEW, EXPORT);
             as("officer");
             referenceData();
             structureAndCategories();
             cadreAndPeople();
             openWork();
-            log.info("Demo data ready. Users: officer, senior, approver, auditor, viewer, admin.");
+            log.info("Demo data ready. People: officer, senior, approver, auditor, viewer; give them accounts with these usernames in the SSO.");
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -239,6 +243,10 @@ public class DemoDataSeeder {
     }
 
     /** Acts as the demo user with that user's real permissions, as if signed in. */
+    private void person(String username, String name, String roleCode, String roleName, Permission... permissions) {
+        if (appUsers.findByUsernameIgnoreCase(username).isEmpty()) users.createUnlinked(username, name, roleCode, roleName, Set.of(permissions));
+    }
+
     private void as(String username) {
         SecurityContextHolder.getContext().setAuthentication(appUsers.findByUsernameIgnoreCase(username)
                 .map(u -> (org.springframework.security.core.Authentication) lk.gov.ciaboc.hrms.security.UserService.authentication(u, LocalDate.now(clock)))

@@ -1,23 +1,26 @@
 package lk.gov.ciaboc.hrms.security;
 
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.servlet.http.HttpSession;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.TreeMap;
 import java.util.Set;
+import java.util.TreeMap;
 import lk.gov.ciaboc.hrms.audit.AuditService;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -25,59 +28,82 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class AuthController {
 
-    private final UserService userService;
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
+
     private final AppUserRepository users;
-    private final SecurityContextRepository contexts;
     private final AuditService audit;
-    private final java.time.Clock clock;
+    private final SsoSettings sso;
+    private final SsoSessions sessions;
+    private final JwtDecoder signOutNotifications;
+    private final Clock clock;
 
-    public record LoginRequest(@NotBlank @Size(max = 200) String username, @NotBlank @Size(max = 200) String password) {}
-
-    public record PasswordRequest(@NotBlank String currentPassword, @NotBlank String newPassword) {}
-
-    /** scopes: for each permission held only in some units, the ids of those units (the units below them are included too). */
-    public record Me(String username, String displayName, Set<String> permissions, Map<String, Set<Long>> scopes) {
-        static Me of(AppUser u, LocalDate today) {
+    /**
+     * scopes: for each permission held only in some units, the ids of those units (the units below them are included too).
+     * ssoUrl: the SSO, where people manage their own account and password.
+     */
+    public record Me(String username, String displayName, String roleName, Set<String> permissions, Map<String, Set<Long>> scopes,
+            String ssoUrl) {
+        static Me of(AppUser u, LocalDate today, String ssoUrl) {
             Map<String, Set<Long>> scopes = new TreeMap<>();
             u.grants(today).forEach((p, units) -> {
                 if (!units.isEmpty()) scopes.put(p.name(), units);
             });
-            return new Me(u.getUsername(), u.getDisplayName(), u.permissionNames(today), scopes);
+            return new Me(u.getUsername(), u.getDisplayName(), u.getSsoRoleName(), u.permissionNames(today), scopes, ssoUrl);
         }
     }
 
-    @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
-        Optional<AppUser> user = userService.login(body.username(), body.password());
-        if (user.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
-                    "The username or password is not correct, or the account is locked or inactive."));
-        }
-        request.getSession(true);
-        request.changeSessionId(); // prevents session fixation
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(UserService.authentication(user.get(), LocalDate.now(clock)));
-        SecurityContextHolder.setContext(context);
-        contexts.saveContext(context, request, response);
-        return ResponseEntity.ok(Me.of(user.get(), LocalDate.now(clock)));
-    }
-
-    @PostMapping("/logout")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(HttpServletRequest request) {
-        audit.record("LOGOUT", "User", null, "Signed out");
-        request.getSession().invalidate();
-        SecurityContextHolder.clearContext();
-    }
+    /** redirect: where the browser goes next, to sign out of the SSO too. */
+    public record SignedOut(String redirect) {}
 
     @GetMapping("/me")
     public Me me() {
-        return Me.of(users.findByUsernameIgnoreCase(CurrentUser.name()).orElseThrow(), LocalDate.now(clock));
+        return Me.of(users.findByUsernameIgnoreCase(CurrentUser.name()).orElseThrow(), LocalDate.now(clock), sso.url());
     }
 
-    @PostMapping("/password")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void changePassword(@Valid @RequestBody PasswordRequest body) {
-        userService.changeOwnPassword(body.currentPassword(), body.newPassword());
+    /**
+     * Ends the HRMS session, then the browser goes to the SSO to end its session too: otherwise the next person at the
+     * computer would be signed in again as the previous one (SSO guide, section 6).
+     */
+    @PostMapping("/logout")
+    public SignedOut logout(HttpServletRequest request) {
+        Authentication who = SecurityContextHolder.getContext().getAuthentication();
+        HttpSession session = request.getSession(false);
+        String idToken = session == null ? null : (String) session.getAttribute(SsoSettings.ID_TOKEN);
+        if (who != null && who.isAuthenticated() && !(who instanceof AnonymousAuthenticationToken)) {
+            Long id = users.findByUsernameIgnoreCase(who.getName()).map(AppUser::getId).orElse(null);
+            audit.record("LOGOUT", "User", id, "Signed out");
+        }
+        if (session != null) session.invalidate();
+        SecurityContextHolder.clearContext();
+        return new SignedOut(idToken == null ? "/" : sso.endSessionUrl(idToken, request));
+    }
+
+    /**
+     * Called by the SSO, server to server, when a session there ends: the person signed out in another application, an
+     * administrator ended the session, or changed the person's role. Ends the HRMS sessions that belong to it.
+     */
+    @PostMapping(path = "/backchannel-logout", consumes = "application/x-www-form-urlencoded")
+    public ResponseEntity<Void> signedOutElsewhere(@RequestParam(name = "logout_token", required = false) String token) {
+        if (token == null || token.isBlank()) return ResponseEntity.badRequest().build();
+        Jwt notification;
+        try {
+            notification = signOutNotifications.decode(token);
+        } catch (BadJwtException notValid) {
+            log.warn("Ignored a sign-out notification that is not valid: {}", notValid.getMessage());
+            return ResponseEntity.badRequest().build();
+        } catch (JwtException cannotCheck) {
+            // For example, the keys of the SSO could not be fetched. The SSO may try again.
+            log.warn("Could not check a sign-out notification: {}", cannotCheck.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        String sid = notification.getClaimAsString("sid");
+        String subject = notification.getSubject();
+        if (sid == null && subject == null) return ResponseEntity.badRequest().build();
+        List<String> ended = sessions.end(sid, subject);
+        for (String username : ended) {
+            Long id = users.findByUsernameIgnoreCase(username).map(AppUser::getId).orElse(null);
+            audit.recordAs(username, "LOGOUT", "User", id, "Signed out by the SSO", null, null);
+        }
+        return ResponseEntity.ok().build();
     }
 }

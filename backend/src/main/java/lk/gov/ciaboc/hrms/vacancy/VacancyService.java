@@ -36,7 +36,7 @@ import lk.gov.ciaboc.hrms.recruitment.SchemeOfRecruitment;
 import lk.gov.ciaboc.hrms.recruitment.SchemeOfRecruitmentRepository;
 import lk.gov.ciaboc.hrms.recruitment.VacancyAdvert;
 import lk.gov.ciaboc.hrms.recruitment.VacancyAdvertRepository;
-import lk.gov.ciaboc.hrms.security.AppRoleRepository;
+import lk.gov.ciaboc.hrms.security.UserService;
 import lk.gov.ciaboc.hrms.security.AppUser;
 import lk.gov.ciaboc.hrms.security.AppUserRepository;
 import lk.gov.ciaboc.hrms.security.CurrentUser;
@@ -87,7 +87,7 @@ public class VacancyService {
     private final JobApplicationRepository applications;
     private final SchemeOfRecruitmentRepository schemes;
     private final AppUserRepository users;
-    private final AppRoleRepository roles;
+    private final UserService userService;
     private final NotificationService notifications;
     private final NotificationRepository notificationRecords;
     private final OfficialRecordLock lock;
@@ -388,7 +388,7 @@ public class VacancyService {
                 .collect(Collectors.toSet());
         return users.findAll().stream().filter(AppUser::isActive)
                 .filter(u -> named.contains(u.getUsername().toLowerCase())
-                        || u.current(today).stream().anyMatch(a -> roleCodes.contains(a.getRole().getCode().toUpperCase())))
+                        || (u.getSsoRoleCode() != null && roleCodes.contains(u.getSsoRoleCode().toUpperCase())))
                 .sorted(Comparator.comparing(AppUser::getUsername, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
@@ -512,19 +512,19 @@ public class VacancyService {
         VacancySetting s = setting();
         LocalDate today = LocalDate.now(clock);
         List<AppUser> everyone = users.findAll().stream().filter(AppUser::isActive).toList();
-        Map<String, String> roleNames = roles.findAll().stream().collect(Collectors.toMap(r -> r.getCode().toUpperCase(), r -> r.getName(), (a, b) -> a));
+        Map<String, String> roleNames = userService.knownRoles();
         List<RecipientDto> list = recipients.findAllByOrderByKindAscValueAsc().stream().map(r -> {
             List<AppUser> who = r.getKind() == AlertRecipient.Kind.USER
                     ? everyone.stream().filter(u -> u.getUsername().equalsIgnoreCase(r.getValue())).toList()
-                    : everyone.stream().filter(u -> u.current(today).stream().anyMatch(a -> a.getRole().getCode().equalsIgnoreCase(r.getValue()))).toList();
+                    : everyone.stream().filter(u -> u.holdsRole(r.getValue())).toList();
             String label = r.getKind() == AlertRecipient.Kind.ROLE ? roleNames.getOrDefault(r.getValue().toUpperCase(), r.getValue())
                     : who.stream().findFirst().map(AppUser::getDisplayName).orElse(r.getValue() + " (no such active user)");
             return new RecipientDto(r.getId(), r.getKind(), r.getValue(), label, who.stream().map(u -> new RecipientUser(u.getUsername(), u.getDisplayName(),
                     u.getEmail() != null && !u.getEmail().isBlank(), viewer(u, today))).toList());
         }).toList();
         boolean configurer = CurrentUser.has(Permission.VACANCY_CONFIGURE);
-        List<Choice> roleChoices = !configurer ? List.of() : roles.findAll().stream().sorted(Comparator.comparing(lk.gov.ciaboc.hrms.security.AppRole::getName))
-                .map(r -> new Choice(r.getCode().toUpperCase(), r.getName())).toList();
+        List<Choice> roleChoices = !configurer ? List.of() : roleNames.entrySet().stream().sorted(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER))
+                .map(r -> new Choice(r.getKey(), r.getValue())).toList();
         List<Choice> userChoices = !configurer ? List.of() : everyone.stream().sorted(Comparator.comparing(AppUser::getDisplayName, String.CASE_INSENSITIVE_ORDER))
                 .map(u -> new Choice(u.getUsername(), u.getDisplayName() + " (" + u.getUsername() + ")")).toList();
         return new SettingsDto(s.leads(), s.getRetirementAge(), s.getHorizonDays(), s.isEmailEnabled(), mailer.configured(), list, s.getUpdatedBy(),
@@ -573,7 +573,9 @@ public class VacancyService {
     public SettingsDto addRecipient(AlertRecipient.Kind kind, String value) {
         if (kind == null || value == null || value.isBlank()) throw new BusinessException("Choose a role or a user.");
         String v = kind == AlertRecipient.Kind.ROLE ? value.trim().toUpperCase(Locale.ROOT) : value.trim();
-        if (kind == AlertRecipient.Kind.ROLE && roles.findByCodeIn(List.of(v)).isEmpty()) throw new BusinessException("There is no role " + v + ".");
+        if (kind == AlertRecipient.Kind.ROLE && !userService.knownRoles().containsKey(v)) {
+            throw new BusinessException("There is no role " + v + " among the people who have signed in. Roles are defined in the SSO.");
+        }
         if (kind == AlertRecipient.Kind.USER && users.findByUsernameIgnoreCase(v).isEmpty()) throw new BusinessException("There is no user " + v + ".");
         if (recipients.existsByKindAndValueIgnoreCase(kind, v)) throw new BusinessException("Already on the list.");
         AlertRecipient r = new AlertRecipient();
@@ -606,7 +608,7 @@ public class VacancyService {
         if (!v.getStatus().alerting()) throw new BusinessException("The vacancy is " + v.getStatus().name().toLowerCase() + ", so no more alerts are sent.");
         if (!mailer.configured()) throw new BusinessException("No mail server is set up for the HRMS.");
         AppUser u = users.findByUsernameIgnoreCase(d.getUsername()).orElseThrow();
-        if (u.getEmail() == null || u.getEmail().isBlank()) throw new BusinessException(u.getDisplayName() + " has no official email address. Add it in Users first.");
+        if (u.getEmail() == null || u.getEmail().isBlank()) throw new BusinessException(u.getDisplayName() + " has no official email address. Add it in the SSO, or in People and access.");
         d.setAddress(u.getEmail());
         d.setStatus(AlertDelivery.Status.PENDING);
         d.setAttempts(0);

@@ -8,7 +8,7 @@ import lk.gov.ciaboc.hrms.security.AppUser;
 import lk.gov.ciaboc.hrms.security.AppUserRepository;
 import lk.gov.ciaboc.hrms.security.CurrentUser;
 import lk.gov.ciaboc.hrms.security.Permission;
-import lk.gov.ciaboc.hrms.security.RoleAssignment;
+import lk.gov.ciaboc.hrms.security.UnitLimit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.GrantedAuthority;
@@ -85,15 +85,13 @@ class Approvers {
         return units == null || (unitId != null && units.contains(unitId));
     }
 
+    /** Holds the role the SSO gave; with the unit rule, also limited to no units or to the request's unit or one above it. */
     private boolean byRole(String username, String roleCode, boolean unitOnly, Long unitId) {
         Optional<AppUser> user = users.findByUsernameIgnoreCase(username).filter(AppUser::isActive);
-        if (user.isEmpty()) return false;
-        for (RoleAssignment a : user.get().current(LocalDate.now(clock))) {
-            if (!a.getRole().getCode().equalsIgnoreCase(roleCode)) continue;
-            if (!unitOnly || a.getUnitId() == null) return true;
-            if (unitId != null && scope.below(List.of(a.getUnitId())).contains(unitId)) return true;
-        }
-        return false;
+        if (user.isEmpty() || !user.get().holdsRole(roleCode)) return false;
+        if (!unitOnly) return true;
+        List<Long> limits = user.get().limitsOn(LocalDate.now(clock)).stream().map(UnitLimit::getUnitId).toList();
+        return limits.isEmpty() || (unitId != null && scope.below(limits).contains(unitId));
     }
 
     /** The holder or acting holder of a post of the designation; with the unit rule, a post in the request's unit or above it. */

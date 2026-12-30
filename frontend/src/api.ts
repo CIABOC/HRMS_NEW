@@ -25,7 +25,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new ApiError(0, ['The server cannot be reached. Check the connection and try again.']);
   }
   if (!res.ok) {
-    if (res.status === 401 && path !== '/auth/me' && path !== '/auth/login') window.dispatchEvent(new Event('hrms:signed-out'));
+    if (res.status === 401 && path !== '/auth/me') window.dispatchEvent(new Event('hrms:signed-out'));
     const problem = await res.json().catch(() => null);
     const fallback = res.status === 403 ? 'You do not have permission to do this.' : 'Something went wrong on the server. Try again.';
     throw new ApiError(res.status, problem?.errors ?? [problem?.detail ?? fallback]);
@@ -56,8 +56,13 @@ export type Permission =
   | 'PERSON_VIEW' | 'PERSON_EDIT' | 'PERSON_RESTRICTED' | 'PERSON_FORM_ADMIN' | 'PERFORMANCE_CONFIGURE' | 'PERFORMANCE_MANAGE' | 'PERFORMANCE_DECIDE'
   | 'WORKFLOW_ADMIN' | 'RECRUITMENT_MANAGE' | 'RECRUITMENT_APPROVE' | 'VACANCY_CONFIGURE';
 
-/** scopes: for each permission, the units it is limited to; an empty list means the whole Commission. */
-export interface Me { username: string; displayName: string; permissions: Permission[]; scopes: Record<string, number[]> }
+/**
+ * scopes: for each permission, the units it is limited to; an empty list means the whole Commission.
+ * roleName: the person's role, as the SSO gave it. ssoUrl: the SSO, where people manage their own account.
+ */
+export interface Me {
+  username: string; displayName: string; roleName: string | null; permissions: Permission[]; scopes: Record<string, number[]>; ssoUrl: string;
+}
 
 export interface Named { id: number; code: string; nameEn: string; nameSi: string | null; nameTa: string | null }
 
@@ -132,11 +137,19 @@ export interface PostDetail {
   versions: { from: string; lastDay: string | null; replacedSameDay: boolean; unitId: number; reportsToId: number | null; reportsTo: string | null; status: PostStatus; source: string; recordedBy: string }[];
 }
 export interface Employee { id: number; employeeNo: string; fullName: string; nameWithInitials: string; active: boolean; currentPostNo: string | null; personId: number | null }
+/** A person who has signed in. Role and permissions are as the SSO gave them at the last sign-in. */
 export interface UserRow {
-  id: number; username: string; displayName: string; active: boolean; locked: boolean; lastLoginAt: string | null; roles: string[];
-  currentRoles: string[]; employeeId: number | null; email: string | null;
+  id: number; username: string; displayName: string; active: boolean; linkedToSso: boolean; lastLoginAt: string | null; accessCheckedAt: string | null;
+  roleCode: string | null; roleName: string | null; permissions: Permission[]; limitedTo: number[]; employeeId: number | null; email: string | null;
 }
-export interface RoleRow { code: string; name: string; permissions: Permission[] }
+export interface LimitRow {
+  id: number; unitId: number; from: string; lastDay: string | null; current: boolean; ended: boolean; reason: string; assignedBy: string; assignedAt: string;
+  endedBy: string | null; endedAt: string | null; endReason: string | null;
+}
+export interface LoginRow { at: string; action: string; summary: string; ipAddress: string | null }
+/** code: the permission's code in the SSO, such as org.view. */
+export interface PermissionInfo { name: Permission; code: string; module: string; action: string; description: string; unitScoped: boolean }
+export interface SsoInfo { url: string; clientId: string; permissions: PermissionInfo[] }
 export interface AuditRow {
   id: number; occurredAt: string; username: string; action: string; entityType: string; entityId: number | null; summary: string; reason: string | null;
   details: Record<string, unknown> | null; ipAddress: string | null;

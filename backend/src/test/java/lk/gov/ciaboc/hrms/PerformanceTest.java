@@ -33,7 +33,7 @@ class PerformanceTest extends IntegrationTest {
 
     private String user(Long employeeId) {
         String name = "perf" + N.incrementAndGet() + "_" + System.nanoTime() % 100000;
-        AppUser u = userService.create(name, "User " + name, "Perf-Test-Pass-1", Set.of("EMPLOYEE"));
+        AppUser u = person(name, "EMPLOYEE");
         if (employeeId != null) jdbc.update("update app_user set employee_id = ? where id = ?", employeeId, u.getId());
         return u.getUsername();
     }
@@ -209,9 +209,6 @@ class PerformanceTest extends IntegrationTest {
     }
 
     private MockHttpSession signIn(String username) throws Exception {
-        SecurityContextHolder.clearContext();
-        return (MockHttpSession) mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"%s\",\"password\":\"Perf-Test-Pass-1\"}".formatted(username)))
-                .andExpect(status().isOk()).andReturn().getRequest().getSession(false);
+        return signIn(username, "EMPLOYEE");
     }
 }

@@ -53,7 +53,7 @@ class VacancyTest extends IntegrationTest {
     private String recipient() {
         as("admin", Permission.USER_ADMIN);
         String name = "vac" + N.incrementAndGet() + "_" + System.nanoTime() % 100000;
-        userService.create(name, "Recruitment " + name, "Vacancy-Test-Pass-1", Set.of("RECRUITMENT_OFFICER"), name + "@ciaboc.gov.lk");
+        userService.signedIn(ssoPerson(name, "RECRUITMENT_OFFICER", name + "@ciaboc.gov.lk", Permission.ORG_VIEW, Permission.RECRUITMENT_MANAGE));
         return name;
     }
 
@@ -185,6 +185,9 @@ class VacancyTest extends IntegrationTest {
         VacancyService.SettingsDto after = vacancies.updateSettings(new VacancyService.SettingsInput(List.of(30, 120, 60), 60, 365, true));
         assertThat(after.leadDays()).containsExactly(120, 60, 30);
         refused(() -> vacancies.addRecipient(AlertRecipient.Kind.ROLE, "NO_SUCH_ROLE")).hasMessageContaining("no role");
+        // Roles are defined in the SSO; the HRMS knows those of the people who have signed in.
+        person("vacauth" + N.incrementAndGet(), "APPROVING_AUTHORITY", Permission.ORG_VIEW);
+        as("config", Permission.VACANCY_CONFIGURE);
         VacancyService.SettingsDto withUser = vacancies.addRecipient(AlertRecipient.Kind.ROLE, "APPROVING_AUTHORITY");
         refused(() -> vacancies.addRecipient(AlertRecipient.Kind.ROLE, "approving_authority")).hasMessageContaining("Already");
         Long added = withUser.recipients().stream().filter(r -> r.value().equals("APPROVING_AUTHORITY")).findFirst().orElseThrow().id();

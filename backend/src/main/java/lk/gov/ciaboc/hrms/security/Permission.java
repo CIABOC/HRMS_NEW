@@ -1,7 +1,8 @@
 package lk.gov.ciaboc.hrms.security;
 
 /**
- * What the code checks. Roles, which bundle permissions, are data that administrators maintain (SRS 3.4.2, 3.4.3).
+ * What the code checks. The CIABOC SSO gives them: administrators define roles there, as bundles of these permissions,
+ * under the codes from {@link #code()} (SRS 3.4.2, 3.4.3).
  * A unit-scoped permission can be granted for one organizational unit and the units below it (SRS 3.4.4); the others
  * concern the whole Commission and are only granted by assignments that are not limited to a unit.
  */
@@ -28,7 +29,7 @@ public enum Permission {
     WORKFLOW_ADMIN("Workflow", "Configure", "Configure approval workflows and manage everyone's delegations", false),
     EXPORT("Reports", "Export", "Export reports to CSV", false),
     AUDIT_VIEW("Audit", "View", "View the audit trail", false),
-    USER_ADMIN("Users and roles", "Configure", "Manage user accounts, roles and role assignments", false);
+    USER_ADMIN("Users", "Configure", "Link people to their employee records, set their official email and limit them to organizational units", false);
 
     private final String module;
     private final String action;
@@ -56,6 +57,16 @@ public enum Permission {
 
     public boolean unitScoped() {
         return unitScoped;
+    }
+
+    /** The code of the permission in the SSO, for example org.view or cadre.exception_approve. */
+    public String code() {
+        return name().toLowerCase(java.util.Locale.ROOT).replaceFirst("_", ".");
+    }
+
+    /** The permission with this code in the SSO, if the HRMS knows it. */
+    public static java.util.Optional<Permission> fromCode(String code) {
+        return java.util.Arrays.stream(values()).filter(p -> p.code().equals(code)).findFirst();
     }
 
     /** Authority that marks a permission held only within the given unit (and the units below it). */
